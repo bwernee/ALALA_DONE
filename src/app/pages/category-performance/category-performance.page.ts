@@ -1,0 +1,63 @@
+import { Component, OnInit } from '@angular/core';
+import { FirebaseService } from '../../services/firebase.service';
+import {
+  buildGameCategoryStatsRows,
+  emptyCategoryStatsRows,
+  isRecordStatCategory as isRecordStatCategoryUtil,
+} from '../../utils/game-category-stats';
+import { Location } from '@angular/common';
+
+@Component({
+  selector: 'app-category-performance',
+  templateUrl: './category-performance.page.html',
+  styleUrls: ['./category-performance.page.scss'],
+  standalone: false
+})
+export class CategoryPerformancePage implements OnInit {
+  isLoading = false;
+  categoryStats: any[] = emptyCategoryStatsRows();
+
+  readonly isRecordStatCategory = isRecordStatCategoryUtil;
+
+  constructor(
+    private firebaseService: FirebaseService,
+    private location: Location
+  ) {}
+
+  async ngOnInit() {
+    // Render immediately; load data in background.
+    void this.loadCategoryStats();
+  }
+
+  async loadCategoryStats() {
+    try {
+      const sessions = await this.firebaseService.getUserGameSessions();
+      this.calculateCategoryStats(sessions);
+    } catch (error) {
+      console.error('Error loading category stats:', error);
+      
+      const uid = localStorage.getItem('userId');
+      const key = uid ? `gameSessions:${uid}` : 'gameSessions';
+      const sessionsData = localStorage.getItem(key);
+      if (sessionsData) {
+        const sessions = JSON.parse(sessionsData);
+        this.calculateCategoryStats(sessions);
+      }
+    }
+  }
+
+  calculateCategoryStats(sessions: any[]) {
+    this.categoryStats = buildGameCategoryStatsRows(sessions);
+  }
+
+  formatSeconds(seconds: number, decimals: number = 1): string {
+    const s = Number(seconds);
+    const safe = Number.isFinite(s) ? Math.max(0, s) : 0;
+    return `${safe.toFixed(decimals)}s`;
+  }
+
+  goBack() {
+    this.location.back();
+  }
+}
+

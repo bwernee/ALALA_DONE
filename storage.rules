@@ -1,0 +1,38 @@
+rules_version = '2';
+// Deploy: firebase deploy --only storage
+// Matches caregiver + patientAccessGrants logic from firestore.rules (trusted family).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    /** Align with firestore.rules: grant doc id = caregiverId + '__' + patientId + '__' + familyMemberUid */
+    function activePatientGrant(caregiverId, patientId) {
+      let grantId = caregiverId + '__' + patientId + '__' + request.auth.uid;
+      let grantPath = /databases/(default)/documents/patientAccessGrants/$(grantId);
+      return firestore.exists(grantPath) &&
+        firestore.get(grantPath).data.status == 'active';
+    }
+
+    function canAccessPatientFiles(caregiverId, patientId) {
+      return signedIn() && (
+        request.auth.uid == caregiverId ||
+        activePatientGrant(caregiverId, patientId)
+      );
+    }
+
+    /**
+     * Patient photos and files live under:
+     * caregiver/{caregiverUid}/patients/{patientId}/...
+     */
+    match /caregiver/{caregiverId}/patients/{patientId}/{allPaths=**} {
+      allow read, write: if canAccessPatientFiles(caregiverId, patientId);
+    }
+
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

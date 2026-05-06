@@ -1,0 +1,127 @@
+<ion-content class="lavender-content game-home-screen ntm-screen" [fullscreen]="true" [scrollY]="false">
+  <div class="ntm-layout lavender-container app-container" [class.ntm-layout--empty]="gameCards.length === 0">
+    <app-global-header>
+      <div gh-left>
+        <ion-buttons>
+          <ion-button class="back-btn" fill="clear" (click)="goBack()">
+            <ion-icon name="arrow-back-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </div>
+      <div gh-center>
+        <div class="app-header__body">
+          <h1 class="app-header__title">Name That Memory</h1>
+          <p class="app-header__subtitle">Test your memory recognition skills</p>
+        </div>
+      </div>
+    </app-global-header>
+
+    <div class="progress-container" *ngIf="totalQuestions > 0">
+      <div class="progress-bar" role="progressbar" [attr.aria-valuenow]="progressPct" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill" [style.width.%]="progressPct"></div>
+      </div>
+    </div>
+
+    <div *ngIf="gameCards.length === 0" class="empty-state empty-state--illustrated">
+      <div class="empty-state__blob" aria-hidden="true"></div>
+      <div class="empty-state__card">
+        <span class="empty-state__pin empty-state__pin--tr" aria-hidden="true">
+          <ion-icon name="person-add-outline"></ion-icon>
+        </span>
+        <span class="empty-state__pin empty-state__pin--bl" aria-hidden="true">
+          <ion-icon name="folder-outline"></ion-icon>
+        </span>
+        <div class="empty-state__card-inner">
+          <ion-icon name="images" class="empty-state__main-icon" aria-hidden="true"></ion-icon>
+        </div>
+      </div>
+      <h2 class="empty-state__title">No memories yet</h2>
+      <p class="empty-state__copy">
+        Add a photo to People, Places, or Objects—then come back and play.
+      </p>
+      <button type="button" class="empty-state__cta" (click)="goToAddFlashcard()">
+        <ion-icon name="add" aria-hidden="true"></ion-icon>
+        Add a photo
+      </button>
+    </div>
+
+    <div *ngIf="gameCards.length > 0 && !showIntro" class="game-container">
+      <div class="focus-banner" aria-hidden="true">
+        Tap the correct name
+      </div>
+
+      <div class="question-card-wrapper" *ngIf="currentCard">
+        <div class="question-card">
+          <div class="image-container">
+            <div class="image-frame">
+              <img [src]="imgSrc(currentCard)" [alt]="currentCard.label || 'Memory image'" />
+            </div>
+          </div>
+
+          <div class="question-text">
+            <h2 class="prompt-text">Who is this?</h2>
+          </div>
+        </div>
+      </div>
+
+      <div class="options-container" *ngIf="!showResult && currentCard && !showGameComplete">
+        <div class="options-grid">
+          <button
+            *ngFor="let name of options; let i = index"
+            type="button"
+            class="option-button"
+            (click)="selectAnswer(name)"
+            [attr.aria-label]="'Answer: ' + name">
+            <span class="option-text">{{ name }}</span>
+            <ion-icon class="option-caret" aria-hidden="true"></ion-icon>
+          </button>
+
+          <button
+            type="button"
+            class="option-button skip-card"
+            (click)="skipCurrent()"
+            aria-label="Skip this card">
+            <div class="skip-content">
+              <ion-icon name="play-skip-forward-outline" class="skip-icon" aria-hidden="true"></ion-icon>
+              <span class="skip-text">Skip Card</span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<div *ngIf="showResult" class="result-overlay" role="dialog" aria-modal="true">
+  <div class="result-modal result-modal--light">
+    <div class="result-icon" [class.correct]="isCorrect">
+      <span *ngIf="isCorrect"></span>
+      <span *ngIf="!isCorrect"></span>
+    </div>
+
+    <h2 *ngIf="isCorrect" class="result-title">You recognized that perfectly!</h2>
+    <h2 *ngIf="!isCorrect" class="result-title">That was a good try!</h2>
+
+    <p class="correct-answer" [class.answer-wrong]="!isCorrect">
+      Answer: <strong>{{ currentCard?.label }}</strong>
+    </p>
+
+    <ion-button expand="block" class="btn-grad-purple" (click)="continueGame()">
+      Continue
+    </ion-button>
+  </div>
+</div>
+
+<div *ngIf="showGameComplete" class="result-overlay" role="dialog" aria-modal="true">
+  <div class="result-modal result-modal--light">
+    <div class="result-medallion result-medallion--light">
+      <ion-icon name="sparkles-outline" aria-hidden="true"></ion-icon>
+    </div>
+    <h2 class="result-title">Great work!</h2>
+    <p class="encouragement">Would you like to try another round?</p>
+    <div class="game-actions">
+      <ion-button expand="block" class="btn-grad-purple" (click)="playAgain()">Play again</ion-button>
+      <ion-button expand="block" class="btn-grad-pink" (click)="finishGame()">Exit</ion-button>
+    </div>
+  </div>
+</div>
