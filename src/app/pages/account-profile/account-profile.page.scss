@@ -23,6 +23,16 @@
   display: block;
   object-fit: cover;
   border-radius: 50%;
+  box-shadow: none;
+}
+
+/* Stronger avatar ring (like Patients list chips) */
+.caregiver-section .card-header .header-icon.header-icon--has-photo {
+  padding: 2px;
+  background: #ffffff;
+  border: 2.5px solid rgba(var(--app-primary-rgb), 0.55);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95);
+  overflow: hidden;
 }
 
 /* Make edit fields match the displayed info sizing */
@@ -183,6 +193,86 @@
     font-size: 0.95rem;
     font-weight: 600;
     color: #6b7280;
+  }
+}
+
+/* Match Settings logout row styling */
+.options-section {
+  padding: 20px;
+
+  .option-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    background: #f9f5ff;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    border: 1px solid rgba(var(--app-primary-rgb), 0.1);
+
+    &:hover {
+      background: #f3e8ff;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 16px rgba(var(--app-primary-rgb), 0.15);
+    }
+
+    .option-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+
+      &.logout-icon {
+        background: linear-gradient(135deg, #dc2626, #b91c1c);
+
+        ion-icon {
+          color: white;
+          font-size: 18px;
+        }
+      }
+    }
+
+    .option-content {
+      flex: 1;
+
+      .option-title {
+        font-size: 1rem;
+        color: var(--app-text);
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+
+      .option-subtitle {
+        font-size: 0.85rem;
+        color: #6b7280;
+      }
+    }
+
+    .option-arrow {
+      color: var(--app-primary);
+      font-size: 18px;
+    }
+
+    &.option-item--logout {
+      background: rgba(254, 242, 242, 0.65);
+      border: 2px solid rgba(220, 38, 38, 0.28);
+
+      .option-title {
+        color: #b91c1c;
+      }
+
+      .option-subtitle {
+        color: #64748b;
+      }
+
+      .option-arrow {
+        color: #dc2626;
+      }
+    }
   }
 }
 

@@ -3,7 +3,8 @@ import { Router, ActivatedRoute } from '@angular/router';
 import { Location } from '@angular/common';
 import { FirebaseService } from '../../services/firebase.service';
 import { Firestore, doc, getDoc } from '@angular/fire/firestore';
-import { AlertController, LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
+import { AlertController, LoadingController, ModalController, PopoverController, ViewWillEnter } from '@ionic/angular';
+import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
 import { calculateAge, formatFullName } from '../../utils/patient-utils';
 import { ConfirmService } from '../../services/confirm.service';
 import { PatientModeToastService } from '../../services/patient-mode-toast.service';
@@ -15,6 +16,9 @@ interface CaregiverInfo {
   email: string;
   phone?: string;
 }
+
+/** Same cap as account profile edit — keeps uploads fast and reliable. */
+const MAX_PROFILE_PHOTO_BYTES = 900_000;
 
 interface PatientInfo {
   firstName?: string;
@@ -65,6 +69,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     private router: Router,
     private route: ActivatedRoute,
     private alertCtrl: AlertController,
+    private modalCtrl: ModalController,
     private confirmService: ConfirmService,
     private patientModeToast: PatientModeToastService,
     private popoverCtrl: PopoverController,
@@ -170,39 +175,37 @@ export class ProfilePage implements OnInit, ViewWillEnter {
       return;
     }
 
-    const alert = await this.alertCtrl.create({
-      header: 'Exit Patient Mode',
-      message: 'Enter your caregiver password to return to standard mode.',
-      cssClass: 'alala-ion-alert',
-      inputs: [
-        {
-          name: 'pin',
-          type: 'password',
-          placeholder: 'Enter password',
-          attributes: { maxlength: 32 }
-        }
-      ],
-      buttons: [
-        { text: 'Cancel', role: 'cancel' },
-        {
-          text: 'Unlock',
-          handler: async (data) => {
-            const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-            if (data.pin === savedPin) {
-              this.isPatientMode = false;
-              localStorage.setItem('patientMode', 'false');
-              await this.patientModeToast.showStandardModeOn();
-              window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
-              return true;
-            }
-            void this.confirmService.notify('That password doesn’t match.', 'Try again');
-            return false;
-          }
-        }
-      ],
-      backdropDismiss: false
+    const modal = await this.modalCtrl.create({
+      component: PasswordEntryModalComponent,
+      cssClass: 'app-password-entry-sheet',
+      componentProps: {
+        title: 'Exit Patient Mode',
+        message: 'Enter your caregiver password to return to standard mode.',
+        primaryButtonText: 'Unlock',
+        fields: [
+          {
+            key: 'pin',
+            label: 'Password',
+            placeholder: 'Enter password',
+            maxlength: 32,
+            autocomplete: 'off',
+          },
+        ],
+      },
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
+    if (!data?.confirmed || !data.values) return;
+    const entered = (data.values['pin'] || '').trim();
+    const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
+    if (entered === savedPin) {
+      this.isPatientMode = false;
+      localStorage.setItem('patientMode', 'false');
+      await this.patientModeToast.showStandardModeOn();
+      window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
+    } else {
+      void this.confirmService.notify('That password doesn’t match.', 'Try again');
+    }
   }
 
   private async loadProfileData() {
@@ -338,8 +341,8 @@ export class ProfilePage implements OnInit, ViewWillEnter {
         }
       }
 
-      // Load from Firestore (always fetch latest data)
-      const cgId = user.uid;
+      // Load from Firestore (same caregiver scope as uploads: primary caregiver or patient owner for trusted family)
+      const cgId = this.firebaseService.getPatientDataCaregiverId() || user.uid;
       const patientDocRef = doc(this.firestore, 'caregiver', cgId, 'patients', patientId, 'patientInfo', 'details');
       const patientDoc = await getDoc(patientDocRef);
       
@@ -591,6 +594,20 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     else if (data === 'gallery') void this.savePatientPhotoFromSource('gallery');
   }
 
+  private async dismissPatientPhotoLoading(
+    loading: Awaited<ReturnType<LoadingController['create']>> | undefined
+  ): Promise<void> {
+    if (!loading) return;
+    try {
+      await Promise.race([
+        loading.dismiss(),
+        new Promise<void>((resolve) => setTimeout(resolve, 4000))
+      ]);
+    } catch {
+      /* overlay already dismissed */
+    }
+  }
+
   private async savePatientPhotoFromSource(source: 'camera' | 'gallery' | 'file'): Promise<void> {
     if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode) return;
 
@@ -601,12 +618,14 @@ export class ProfilePage implements OnInit, ViewWillEnter {
       } else if (source === 'gallery') {
         dataUrl = await this.mediaService.chooseFromGallery();
       } else {
-        dataUrl = await this.pickPhotoViaFileInput();
+        dataUrl = await this.mediaService.pickAnyImageFile();
       }
-    } catch {
-      if (source === 'gallery') {
-        dataUrl = await this.pickPhotoViaFileInput();
-      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/cancel/i.test(msg) || /dismiss/i.test(msg)) return;
+      if (msg === 'No image selected') return;
+      await this.confirmService.notify(msg || 'Could not get photo.', 'Photo');
+      return;
     }
 
     if (!dataUrl) return;
@@ -615,7 +634,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     try {
       let prepared: string;
       try {
-        prepared = await this.firebaseService.preparePatientProfilePhotoDataUrl(dataUrl);
+        prepared = await this.compressPhotoForProfile(dataUrl);
       } catch (prepErr: unknown) {
         await this.confirmService.notify(
           prepErr instanceof Error ? prepErr.message : 'Could not process this image.',
@@ -628,23 +647,15 @@ export class ProfilePage implements OnInit, ViewWillEnter {
       try {
         loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
         await loading.present();
-        await new Promise<void>((r) => setTimeout(() => r(), 100));
-      } catch {
-        return;
-      }
+        await new Promise<void>((r) => setTimeout(() => r(), 50));
 
-      let url: string | undefined;
-      let caught: unknown;
-      try {
-        url = await Promise.race([
-          this.firebaseService.updatePatientProfilePhoto(this.patientDocId, prepared),
-          new Promise<never>((_, reject) =>
-            setTimeout(
-              () => reject(new Error('Upload timed out. Check your connection and try again.')),
-              120000
-            )
-          )
-        ]);
+        const ownerCgId = this.firebaseService.getPatientDataCaregiverId();
+        const url = await this.firebaseService.updatePatientProfilePhoto(
+          this.patientDocId,
+          prepared,
+          ownerCgId
+        );
+
         this.patientInfo = { ...(this.patientInfo || {}), photo: url };
         const selectedPatientId = localStorage.getItem('selectedPatientId');
         if (!selectedPatientId) {
@@ -659,67 +670,21 @@ export class ProfilePage implements OnInit, ViewWillEnter {
             /* ignore */
           }
         }
-      } catch (error: unknown) {
-        caught = error;
-      } finally {
-        try {
-          await Promise.race([
-            loading?.dismiss() ?? Promise.resolve(),
-            new Promise<void>((resolve) => setTimeout(resolve, 4000))
-          ]);
-        } catch {
-          /* overlay gone */
-        }
-      }
 
-      if (caught) {
-        const msg = caught instanceof Error ? caught.message : 'Failed to upload profile photo.';
+        try {
+          window.dispatchEvent(new CustomEvent('user-profile-updated'));
+        } catch {
+          /* ignore */
+        }
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Failed to upload profile photo.';
         await this.confirmService.notify(msg, 'Couldn’t save photo');
+      } finally {
+        await this.dismissPatientPhotoLoading(loading);
       }
     } finally {
       this.patientPhotoUploadBusy = false;
     }
-  }
-
-  private pickPhotoViaFileInput(): Promise<string | null> {
-    return new Promise((resolve) => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-
-      let settled = false;
-      const finish = (v: string | null) => {
-        if (settled) return;
-        settled = true;
-        window.removeEventListener('focus', onRefocus, true);
-        input.remove();
-        resolve(v);
-      };
-
-      const onRefocus = () => {
-        setTimeout(() => {
-          if (!settled && (!input.files || input.files.length === 0)) {
-            finish(null);
-          }
-        }, 500);
-      };
-      window.addEventListener('focus', onRefocus, true);
-
-      input.onchange = () => {
-        window.removeEventListener('focus', onRefocus, true);
-        const file = input.files?.[0];
-        if (!file) {
-          finish(null);
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => finish(typeof reader.result === 'string' ? reader.result : null);
-        reader.onerror = () => finish(null);
-        reader.readAsDataURL(file);
-      };
-
-      input.click();
-    });
   }
 
   startEditPatient() {
@@ -764,6 +729,52 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   onPatientEditChoosePhoto(): void {
     this.closePatientEditPhotoMenu();
     void this.savePatientPhotoFromSource('gallery');
+  }
+
+  /** Profile photo is optional — clear stored photo from Firestore and UI. */
+  async removePatientProfilePhoto(): Promise<void> {
+    this.closePatientEditPhotoMenu();
+    const hasPhoto = !!(this.getPatientPhotoUrl() || '').trim();
+    if (!hasPhoto || !this.patientDocId || this.isPatientMode || this.patientPhotoUploadBusy) return;
+
+    const ok = await this.confirmService.confirm({
+      title: 'Remove profile photo?',
+      message: 'You can add a photo again anytime. Saving name and other details does not require a photo.',
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      tone: 'danger'
+    });
+    if (!ok) return;
+
+    this.patientPhotoUploadBusy = true;
+    try {
+      await this.firebaseService.clearPatientProfilePhoto(this.patientDocId);
+      this.patientInfo = { ...(this.patientInfo || {}), photo: undefined };
+      const selectedPatientId = localStorage.getItem('selectedPatientId');
+      if (!selectedPatientId) {
+        try {
+          const raw = localStorage.getItem('patientDetails');
+          const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+          const next = { ...prev };
+          delete next['photo'];
+          localStorage.setItem('patientDetails', JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+      }
+      await this.loadPatientInfo();
+      try {
+        window.dispatchEvent(new CustomEvent('user-profile-updated'));
+      } catch {
+        /* ignore */
+      }
+      await this.confirmService.notify('Profile photo removed.', 'Saved');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not remove photo.';
+      await this.confirmService.notify(msg, 'Error');
+    } finally {
+      this.patientPhotoUploadBusy = false;
+    }
   }
 
   openEditBirthdayPicker(): void {
@@ -903,5 +914,54 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     } catch {
       await this.confirmService.notify('Could not copy automatically. Select and copy the code.', 'Copy');
     }
+  }
+
+  /** Mirrors {@link AccountProfilePage.compressPhotoForProfile} — caregiver account photo pipeline. */
+  private dataUrlByteLength(dataUrl: string): number {
+    const comma = dataUrl.indexOf(',');
+    if (comma < 0) return new Blob([dataUrl]).size;
+    const b64 = dataUrl.slice(comma + 1);
+    const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+    return Math.floor((b64.length * 3) / 4) - pad;
+  }
+
+  private async compressPhotoForProfile(dataUrl: string): Promise<string> {
+    if (!dataUrl) return dataUrl;
+    if (this.dataUrlByteLength(dataUrl) <= MAX_PROFILE_PHOTO_BYTES) return dataUrl;
+
+    const reencode = async (quality: number, maxW: number): Promise<string> => {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Invalid image'));
+        el.src = dataUrl;
+      });
+
+      const scale = Math.min(1, maxW / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas not supported');
+      ctx.drawImage(img, 0, 0, w, h);
+      return canvas.toDataURL('image/jpeg', quality);
+    };
+
+    let best = dataUrl;
+    let quality = 0.86;
+    let maxW = 900;
+
+    for (let i = 0; i < 8; i++) {
+      const next = await reencode(quality, maxW);
+      best = next;
+      if (this.dataUrlByteLength(next) <= MAX_PROFILE_PHOTO_BYTES) return next;
+      quality = Math.max(0.5, quality - 0.08);
+      maxW = Math.max(520, Math.round(maxW * 0.88));
+    }
+
+    return best;
   }
 }

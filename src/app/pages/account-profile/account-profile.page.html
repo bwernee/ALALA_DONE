@@ -24,13 +24,16 @@
     <div class="cute-card caregiver-section">
       <div class="card-header">
         <div class="header-content">
-          <div class="header-icon">
+          <div class="header-icon" [class.header-icon--has-photo]="!!photoUrl">
             <img *ngIf="photoUrl" [src]="photoUrl" alt="" class="header-avatar-img" />
             <ion-icon *ngIf="!photoUrl" name="shield-checkmark-outline"></ion-icon>
           </div>
           <div class="header-text">
-            <h2>Account Information</h2>
-            <p>Caregiver / trusted family details</p>
+            <h2>{{ caregiverCardHeading }}</h2>
+            <p *ngIf="!isEditing">{{ caregiverCardSubheading }}</p>
+            <p *ngIf="isEditing" class="header-text__hint">
+              Profile photo is optional. Edit first and last name, email, or phone below.
+            </p>
           </div>
         </div>
         <div class="card-header-actions" *ngIf="isEditing">
@@ -40,6 +43,9 @@
           <div class="card-menu" *ngIf="showEditPhotoMenu" (click)="$event.stopPropagation()">
             <button type="button" class="card-menu__item" (click)="pickPhotoFromCamera()">Take photo</button>
             <button type="button" class="card-menu__item" (click)="pickPhotoFromGallery()">Choose photo</button>
+            <button type="button" class="card-menu__item card-menu__item--danger" *ngIf="photoUrl" (click)="removeProfilePhoto()">
+              Remove photo
+            </button>
           </div>
         </div>
       </div>
@@ -51,27 +57,27 @@
           </div>
           <div class="detail-content">
             <span class="detail-label">Full Name</span>
-            <span class="detail-value">{{ displayName }}</span>
+            <span class="detail-value">{{ displayName || '—' }}</span>
           </div>
         </div>
 
-        <div class="detail-item" *ngIf="phone">
+        <div class="detail-item">
           <div class="detail-icon">
             <ion-icon name="call-outline"></ion-icon>
           </div>
           <div class="detail-content">
             <span class="detail-label">Phone Number</span>
-            <span class="detail-value">{{ phone }}</span>
+            <span class="detail-value">{{ phone || '—' }}</span>
           </div>
         </div>
 
-        <div class="detail-item" *ngIf="email">
+        <div class="detail-item">
           <div class="detail-icon">
             <ion-icon name="mail-outline"></ion-icon>
           </div>
           <div class="detail-content">
             <span class="detail-label">Email Address</span>
-            <span class="detail-value">{{ email }}</span>
+            <span class="detail-value">{{ email || '—' }}</span>
           </div>
         </div>
 
@@ -114,6 +120,16 @@
 
         <div class="detail-item detail-item--edit">
           <div class="detail-icon">
+            <ion-icon name="call-outline"></ion-icon>
+          </div>
+          <div class="detail-content">
+            <span class="detail-label">Phone Number</span>
+            <ion-input [(ngModel)]="editPhone" type="tel" placeholder="Phone (optional)" inputmode="tel"></ion-input>
+          </div>
+        </div>
+
+        <div class="detail-item detail-item--edit">
+          <div class="detail-icon">
             <ion-icon name="mail-outline"></ion-icon>
           </div>
           <div class="detail-content">
@@ -122,13 +138,13 @@
           </div>
         </div>
 
-        <div class="detail-item detail-item--edit">
+        <div class="detail-item detail-item--readonly" *ngIf="accountCreated">
           <div class="detail-icon">
-            <ion-icon name="call-outline"></ion-icon>
+            <ion-icon name="time-outline"></ion-icon>
           </div>
           <div class="detail-content">
-            <span class="detail-label">Phone Number</span>
-            <ion-input [(ngModel)]="editPhone" type="tel" placeholder="Phone (optional)" inputmode="tel"></ion-input>
+            <span class="detail-label">Account Created</span>
+            <span class="detail-value">{{ accountCreated | date: 'MMM d, yyyy' }}</span>
           </div>
         </div>
 
@@ -141,6 +157,19 @@
             Cancel
           </ion-button>
         </div>
+      </div>
+    </div>
+
+    <div class="options-section">
+      <div class="option-item option-item--logout" (click)="logout()">
+        <div class="option-icon logout-icon">
+          <ion-icon name="log-out-outline"></ion-icon>
+        </div>
+        <div class="option-content">
+          <div class="option-title">Logout</div>
+          <div class="option-subtitle">Sign out of your account</div>
+        </div>
+        <ion-icon name="chevron-forward-outline" class="option-arrow"></ion-icon>
       </div>
     </div>
   </div>

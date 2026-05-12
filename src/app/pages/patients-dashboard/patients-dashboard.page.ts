@@ -1,6 +1,6 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
-import { AlertController, LoadingController, PopoverController } from '@ionic/angular';
+import { AlertController, LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
 import { PatientDashboardMenuPopoverComponent } from './patient-dashboard-menu-popover.component';
 import {
   FirebaseService,
@@ -11,7 +11,6 @@ import {
 import { AppToastService } from '../../services/app-toast.service';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
-import { MediaService } from '../../services/media.service';
 import { birthdayPopoverViewportEvent } from '../../utils/compact-birthday-popover.utils';
 import {
   PATIENT_MIN_BIRTH_YMD,
@@ -40,7 +39,7 @@ interface Patient {
   styleUrls: ['./patients-dashboard.page.scss'],
   standalone: false
 })
-export class PatientsDashboardPage implements OnInit, OnDestroy {
+export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   patients: Patient[] = [];
   displayPatients: Patient[] = [];
   isLoading = false;
@@ -97,7 +96,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
   patientSearch = '';
   genderFilter: 'all' | 'Male' | 'Female' = 'all';
   showGenderFilters = false;
-  private patientPhotoUploadBusy = false;
+  private accountProfileListener?: () => void;
 
   constructor(
     private router: Router,
@@ -106,15 +105,23 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
     private loadingCtrl: LoadingController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
-    private mediaService: MediaService,
     private appToast: AppToastService
   ) {}
 
   async ngOnInit() {
     await this.initAccountRoleAndInvites();
+    this.accountProfileListener = () => {
+      void this.initAccountRoleAndInvites();
+    };
+    window.addEventListener('user-profile-updated', this.accountProfileListener);
     this.setupAccessRequestListeners();
     this.loadPatients();
     this.subscribeToPatients();
+  }
+
+  /** Refresh header name/photo after editing account profile (Firestore + cache). */
+  async ionViewWillEnter(): Promise<void> {
+    await this.initAccountRoleAndInvites();
   }
 
   private async initAccountRoleAndInvites(): Promise<void> {
@@ -394,6 +401,12 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    if (this.accountProfileListener) {
+      try {
+        window.removeEventListener('user-profile-updated', this.accountProfileListener);
+      } catch {}
+      this.accountProfileListener = undefined;
+    }
     try {
       this.patientsUnsub?.();
     } catch {}
@@ -433,14 +446,6 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
   private setPatients(patients: Patient[]) {
     this.patients = patients || [];
     this.displayPatients = this.patients.filter(p => !!(p.name || '').toString().trim());
-  }
-
-  /** Keep avatar in sync immediately while Firestore snapshots catch up. */
-  private patchPatientListPhoto(patientId: string, photoUrl: string): void {
-    const pid = (patientId || '').trim();
-    if (!pid || !photoUrl) return;
-    this.patients = this.patients.map((p) => (p.id === pid ? { ...p, photo: photoUrl } : p));
-    this.displayPatients = this.patients.filter((p) => !!(p.name || '').toString().trim());
   }
 
   get filteredPatients(): Patient[] {
@@ -493,22 +498,6 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
     return null;
   }
 
-  private static readonly patientPhotoUploadTimeoutMs = 120000;
-
-  private async dismissPatientPhotoLoading(
-    loading: HTMLIonLoadingElement | undefined
-  ): Promise<void> {
-    if (!loading) return;
-    try {
-      await Promise.race([
-        loading.dismiss(),
-        new Promise<void>((resolve) => setTimeout(resolve, 4000))
-      ]);
-    } catch {
-      /* overlay already dismissed */
-    }
-  }
-
   genderIconName(patient: Patient): string {
     const g = (patient.gender || '').toLowerCase();
     if (g === 'male' || g === 'm') return 'male-outline';
@@ -522,7 +511,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
 
   onPatientAvatarClick(patient: Patient, ev: Event): void {
     ev.stopPropagation();
-    void this.presentPatientPhotoActionSheet(patient, ev);
+    this.selectPatient(patient);
   }
 
   async openPatientRowMenu(patient: Patient, ev: Event): Promise<void> {
@@ -554,154 +543,6 @@ export class PatientsDashboardPage implements OnInit, OnDestroy {
     if (!patient?.id) return;
     this.applyPatientScope(patient);
     void this.router.navigate(['/profile'], { queryParams: { edit: '1' } });
-  }
-
-  private async presentPatientPhotoActionSheet(patient: Patient, ev: Event): Promise<void> {
-    if (!patient?.id || this.patientPhotoUploadBusy) return;
-
-    const hasPhoto = !!this.getPatientPhoto(patient);
-    const pop = await this.popoverCtrl.create({
-      component: PatientDashboardMenuPopoverComponent,
-      componentProps: { variant: 'photo', hasPhoto },
-      event: ev,
-      showBackdrop: true,
-      translucent: true,
-      dismissOnSelect: true,
-      arrow: true,
-      cssClass: 'patient-dashboard-menu-popover'
-    });
-    await pop.present();
-    const { data } = await pop.onDidDismiss<string>();
-    if (data === 'upload') void this.savePatientPhotoFromSource(patient, 'file');
-    else if (data === 'camera') void this.savePatientPhotoFromSource(patient, 'camera');
-    else if (data === 'gallery') void this.savePatientPhotoFromSource(patient, 'gallery');
-  }
-
-  private async savePatientPhotoFromSource(
-    patient: Patient,
-    source: 'camera' | 'gallery' | 'file'
-  ): Promise<void> {
-    if (!patient?.id || this.patientPhotoUploadBusy) return;
-
-    // Align Firestore scope with this row (photo upload used to rely only on localStorage, which
-    // could be missing or from another patient — especially for trusted family accounts).
-    this.applyPatientScope(patient);
-
-    let dataUrl: string | null = null;
-    try {
-      if (source === 'camera') {
-        dataUrl = await this.mediaService.takePhoto();
-      } else if (source === 'gallery') {
-        dataUrl = await this.mediaService.chooseFromGallery();
-      } else {
-        dataUrl = await this.pickPhotoViaFileInput();
-      }
-    } catch {
-      if (source === 'gallery') {
-        dataUrl = await this.pickPhotoViaFileInput();
-      }
-    }
-
-    if (!dataUrl) return;
-
-    this.patientPhotoUploadBusy = true;
-    try {
-      let prepared: string;
-      try {
-        prepared = await this.firebaseService.preparePatientProfilePhotoDataUrl(dataUrl);
-      } catch (prepErr: unknown) {
-        const m =
-          prepErr instanceof Error ? prepErr.message : 'Could not process this image.';
-        await this.confirmService.notify(m, 'Couldn’t use photo');
-        return;
-      }
-
-      let loading: HTMLIonLoadingElement | undefined;
-      try {
-        loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
-        await loading.present();
-        await new Promise<void>((r) => setTimeout(() => r(), 100));
-      } catch {
-        return;
-      }
-
-      let savedUrl: string | undefined;
-      let uploadError: unknown;
-      try {
-        savedUrl = await Promise.race([
-          this.firebaseService.updatePatientProfilePhoto(
-            patient.id,
-            prepared,
-            patient.ownerCaregiverId
-          ),
-          new Promise<never>((_, reject) =>
-            setTimeout(
-              () =>
-                reject(new Error('Upload timed out. Check your connection and try again.')),
-              PatientsDashboardPage.patientPhotoUploadTimeoutMs
-            )
-          )
-        ]);
-        this.patchPatientListPhoto(patient.id, savedUrl);
-      } catch (e) {
-        uploadError = e;
-      } finally {
-        await this.dismissPatientPhotoLoading(loading);
-      }
-
-      if (savedUrl) {
-        void this.appToast.show('Photo saved', { color: 'success' });
-      } else if (uploadError) {
-        const msg =
-          uploadError instanceof Error
-            ? uploadError.message
-            : 'Failed to upload profile photo.';
-        await this.confirmService.notify(msg, 'Couldn’t save photo');
-      }
-    } finally {
-      this.patientPhotoUploadBusy = false;
-    }
-  }
-
-  private pickPhotoViaFileInput(): Promise<string | null> {
-    return new Promise((resolve) => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-
-      let settled = false;
-      const finish = (v: string | null) => {
-        if (settled) return;
-        settled = true;
-        window.removeEventListener('focus', onRefocus, true);
-        input.remove();
-        resolve(v);
-      };
-
-      const onRefocus = () => {
-        setTimeout(() => {
-          if (!settled && (!input.files || input.files.length === 0)) {
-            finish(null);
-          }
-        }, 500);
-      };
-      window.addEventListener('focus', onRefocus, true);
-
-      input.onchange = () => {
-        window.removeEventListener('focus', onRefocus, true);
-        const file = input.files?.[0];
-        if (!file) {
-          finish(null);
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => finish(typeof reader.result === 'string' ? reader.result : null);
-        reader.onerror = () => finish(null);
-        reader.readAsDataURL(file);
-      };
-
-      input.click();
-    });
   }
 
   addPatient() {

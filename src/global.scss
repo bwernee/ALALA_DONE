@@ -1679,6 +1679,16 @@ ion-popover.compact-birthday-popover::part(content) {
 @import "@ionic/angular/css/display.css";
 
 
+/* Password entry modal (show/hide toggles for PIN & login password) */
+.app-password-entry-sheet ion-toolbar {
+  --background: #faf8ff;
+}
+
+.app-password-entry-sheet {
+  --border-radius: 18px 18px 0 0;
+  align-items: flex-end;
+}
+
 @import "@ionic/angular/css/padding.css";
 @import "@ionic/angular/css/float-elements.css";
 @import "@ionic/angular/css/text-alignment.css";

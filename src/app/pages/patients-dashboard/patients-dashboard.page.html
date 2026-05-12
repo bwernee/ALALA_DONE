@@ -7,12 +7,13 @@
       <div gh-left>
         <button
           type="button"
-          class="welcome-icon account-avatar-btn"
+          class="welcome-icon"
+          [class.welcome-icon--placeholder]="!accountPhotoUrl"
           (click)="openAccountProfile()"
           aria-label="Open my profile"
         >
-          <img *ngIf="accountPhotoUrl" [src]="accountPhotoUrl" alt="" class="account-avatar-img" />
-          <ion-icon *ngIf="!accountPhotoUrl" name="person-outline" aria-hidden="true"></ion-icon>
+          <img *ngIf="accountPhotoUrl" [src]="accountPhotoUrl" alt="" />
+          <ion-icon *ngIf="!accountPhotoUrl" name="person" aria-hidden="true"></ion-icon>
         </button>
       </div>
       <div gh-center>
@@ -139,7 +140,7 @@
               class="patient-card__avatar"
               [class.patient-card__avatar--has-photo]="!!getPatientPhoto(patient)"
               (click)="onPatientAvatarClick(patient, $event)"
-              [attr.aria-label]="'Choose profile photo for ' + getPatientDisplayName(patient)"
+              [attr.aria-label]="'Go to home for ' + getPatientDisplayName(patient)"
             >
               <img *ngIf="getPatientPhoto(patient)" [src]="getPatientPhoto(patient)" alt="" />
               <ion-icon *ngIf="!getPatientPhoto(patient)" name="person" class="patient-card__avatar-icon"></ion-icon>

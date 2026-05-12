@@ -1,6 +1,7 @@
 import { ChangeDetectorRef, Component, OnInit, ViewChild, ElementRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { ActionSheetController, AlertController, ViewWillEnter } from '@ionic/angular';
+import { ActionSheetController, AlertController, ModalController, ViewWillEnter } from '@ionic/angular';
+import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
 import {
   FirebaseService,
   PatientAccessGrantSummary,
@@ -77,6 +78,7 @@ export class SettingsPage implements OnInit, ViewWillEnter {
   constructor(
     private router: Router,
     private alertCtrl: AlertController,
+    private modalCtrl: ModalController,
     private actionSheetCtrl: ActionSheetController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
@@ -420,18 +422,28 @@ export class SettingsPage implements OnInit, ViewWillEnter {
   }
 
   async promptRemovePin() {
-    const alert = await this.alertCtrl.create({
-      header: 'Remove password',
-      message: 'Enter your current caregiver password to remove it.',
-      cssClass: 'alala-ion-alert',
-      inputs: [{ name: 'pin', type: 'password', placeholder: 'Current password' }],
-      buttons: [
-        { text: 'Cancel', role: 'cancel' },
-        { text: 'Remove', role: 'confirm', handler: (data) => this.removePin(data?.pin) }
-      ],
-      backdropDismiss: false
+    const modal = await this.modalCtrl.create({
+      component: PasswordEntryModalComponent,
+      cssClass: 'app-password-entry-sheet',
+      componentProps: {
+        title: 'Remove password',
+        message: 'Enter your current caregiver password to remove it.',
+        primaryButtonText: 'Remove',
+        fields: [
+          {
+            key: 'pin',
+            label: 'Current password',
+            placeholder: 'Current password',
+            maxlength: 32,
+            autocomplete: 'off',
+          },
+        ],
+      },
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
+    if (!data?.confirmed || !data.values) return;
+    await this.removePin(data.values['pin']);
   }
 
   async removePin(inputPin?: string) {
@@ -791,40 +803,37 @@ export class SettingsPage implements OnInit, ViewWillEnter {
       return;
     }
 
-    const alert = await this.alertCtrl.create({
-      header: 'Exit Patient Mode',
-      message: 'Enter your caregiver password to return to standard mode.',
-      cssClass: 'alala-ion-alert',
-      inputs: [
-        {
-          name: 'pin',
-          type: 'password',
-          placeholder: 'Enter password',
-          attributes: { maxlength: 32 }
-        }
-      ],
-      buttons: [
-        { text: 'Cancel', role: 'cancel' },
-        {
-          text: 'Unlock',
-          handler: async (data) => {
-            const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-            if (data.pin === savedPin) {
-              this.isPatientMode = false;
-              localStorage.setItem('patientMode', 'false');
-              await this.patientModeToast.showStandardModeOn();
-              window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
-              return true;
-            } else {
-              await this.confirmService.notify('That password doesn’t match.', 'Try again');
-              return false;
-            }
-          }
-        }
-      ],
-      backdropDismiss: false
+    const modal = await this.modalCtrl.create({
+      component: PasswordEntryModalComponent,
+      cssClass: 'app-password-entry-sheet',
+      componentProps: {
+        title: 'Exit Patient Mode',
+        message: 'Enter your caregiver password to return to standard mode.',
+        primaryButtonText: 'Unlock',
+        fields: [
+          {
+            key: 'pin',
+            label: 'Password',
+            placeholder: 'Enter password',
+            maxlength: 32,
+            autocomplete: 'off',
+          },
+        ],
+      },
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
+    if (!data?.confirmed || !data.values) return;
+    const entered = (data.values['pin'] || '').trim();
+    const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
+    if (entered === savedPin) {
+      this.isPatientMode = false;
+      localStorage.setItem('patientMode', 'false');
+      await this.patientModeToast.showStandardModeOn();
+      window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
+    } else {
+      await this.confirmService.notify('That password doesn’t match.', 'Try again');
+    }
   }
 
   startPasswordEdit() {
@@ -873,37 +882,35 @@ export class SettingsPage implements OnInit, ViewWillEnter {
       return;
     }
 
-    const alert = await this.alertCtrl.create({
-      header: 'Change login password',
-      message: 'Updates your Firebase sign-in password. This is not the Patient Mode PIN.',
-      cssClass: 'alala-ion-alert',
-      inputs: [
-        { name: 'cur', type: 'password', placeholder: 'Current password' },
-        { name: 'nw', type: 'password', placeholder: 'New password (min. 6 characters)' },
-        { name: 'cf', type: 'password', placeholder: 'Confirm new password' }
-      ],
-      buttons: [
-        { text: 'Cancel', role: 'cancel' },
-        {
-          text: 'Update',
-          handler: (data) => {
-            void this.submitAccountPasswordChange(alert, data as Record<string, unknown>);
-            return false;
-          }
-        }
-      ],
-      backdropDismiss: false
+    const modal = await this.modalCtrl.create({
+      component: PasswordEntryModalComponent,
+      cssClass: 'app-password-entry-sheet',
+      componentProps: {
+        title: 'Change login password',
+        message: 'Updates your Firebase sign-in password. This is not the Patient Mode PIN.',
+        primaryButtonText: 'Update',
+        fields: [
+          { key: 'cur', label: 'Current password', placeholder: 'Current password', autocomplete: 'current-password' },
+          {
+            key: 'nw',
+            label: 'New password',
+            placeholder: 'New password (min. 6 characters)',
+            autocomplete: 'new-password',
+          },
+          { key: 'cf', label: 'Confirm new password', placeholder: 'Confirm new password', autocomplete: 'new-password' },
+        ],
+      },
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
+    if (!data?.confirmed || !data.values) return;
+    await this.submitAccountPasswordChangeFromValues(data.values);
   }
 
-  private async submitAccountPasswordChange(
-    alert: { dismiss: () => Promise<boolean> },
-    data: Record<string, unknown> | undefined
-  ) {
-    const current = String(data?.['cur'] ?? '').trim();
-    const next = String(data?.['nw'] ?? '').trim();
-    const confirm = String(data?.['cf'] ?? '').trim();
+  private async submitAccountPasswordChangeFromValues(values: Record<string, string>) {
+    const current = String(values['cur'] ?? '').trim();
+    const next = String(values['nw'] ?? '').trim();
+    const confirm = String(values['cf'] ?? '').trim();
     if (!current || !next || !confirm) {
       await this.confirmService.notify('Fill in all fields.', 'Missing info');
       return;
@@ -918,7 +925,6 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     }
     try {
       await this.firebaseService.changeSignedInUserPassword(current, next);
-      await alert.dismiss();
       await this.confirmService.notify('Your login password was updated.', 'Success');
     } catch (e: any) {
       const code = String(e?.code || '');

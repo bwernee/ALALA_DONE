@@ -11,11 +11,11 @@
         <button
           type="button"
           class="welcome-icon"
-          [class.welcome-icon--placeholder]="!patientProfilePhoto"
+          [class.welcome-icon--placeholder]="!headerAvatarUrl"
           (click)="goToProfile()"
           aria-label="Open profile">
-          <img *ngIf="patientProfilePhoto" [src]="patientProfilePhoto" alt="" />
-          <ion-icon *ngIf="!patientProfilePhoto" name="person" aria-hidden="true"></ion-icon>
+          <img *ngIf="headerAvatarUrl" [src]="headerAvatarUrl" alt="" />
+          <ion-icon *ngIf="!headerAvatarUrl" name="person" aria-hidden="true"></ion-icon>
         </button>
       </div>
       <div gh-center>

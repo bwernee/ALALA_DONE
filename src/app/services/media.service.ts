@@ -15,44 +15,138 @@ export class MediaService {
 
   constructor() {}
 
-  
+  /** User picked “Upload” / file — any image from disk (web file dialog or native picker). */
+  async pickAnyImageFile(): Promise<string | null> {
+    if (!Capacitor.isNativePlatform()) {
+      return this.pickImageViaHiddenInput();
+    }
+    try {
+      return await this.pickImageWithNativeFilePicker();
+    } catch (error) {
+      console.error('Image file picker failed:', error);
+      return null;
+    }
+  }
+
+  /** Opens camera, returns a data URL for Firebase upload. */
   async takePhoto(): Promise<string> {
     try {
-      
       const image = await Camera.getPhoto({
-        quality: 80,
+        quality: 85,
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Camera,
         allowEditing: false,
         correctOrientation: true,
-        saveToGallery: true 
+        ...(Capacitor.isNativePlatform() ? { saveToGallery: true } : {})
       });
-      
-      return image.dataUrl!;
-      
+      const url = (image.dataUrl || '').trim();
+      if (!url) throw new Error('No photo captured');
+      return url;
     } catch (error) {
       console.error('Camera photo failed:', error);
-      throw new Error('Failed to take photo');
+      const base =
+        Capacitor.isNativePlatform()
+          ? 'Could not use the camera. Allow camera access in Settings, or use Choose photo.'
+          : 'Could not use the camera in this browser. Try Choose photo to upload an image.';
+      throw new Error(base);
     }
   }
 
+  /**
+   * “Choose photo” — gallery / photo library on native; on web, standard file picker (any image file).
+   */
   async chooseFromGallery(): Promise<string> {
+    if (!Capacitor.isNativePlatform()) {
+      const web = await this.pickImageViaHiddenInput();
+      if (!web) throw new Error('No image selected');
+      return web;
+    }
     try {
-      // Always use Camera plugin with DataUrl for reliable persistence
       const image = await Camera.getPhoto({
-        quality: 80,
+        quality: 85,
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Photos,
         allowEditing: false,
         correctOrientation: true
       });
-      
-      return image.dataUrl!;
-      
+      const url = (image.dataUrl || '').trim();
+      if (!url) throw new Error('No image selected');
+      return url;
     } catch (error) {
-      console.error('Gallery selection failed:', error);
-      throw new Error('Failed to select image from gallery');
+      console.warn('Photo library picker failed, trying files…', error);
+      try {
+        return await this.pickImageWithNativeFilePicker();
+      } catch (fallbackErr) {
+        console.error('Gallery selection failed:', fallbackErr);
+        throw new Error('Could not select an image. Try Upload photo.');
+      }
     }
+  }
+
+  private async pickImageWithNativeFilePicker(): Promise<string> {
+    const result = await FilePicker.pickFiles({
+      types: ['image/*']
+    });
+    if (!result.files?.length) throw new Error('No image selected');
+    const f = result.files[0];
+
+    if ((f as { blob?: Blob }).blob) {
+      return await this.blobToDataUrl((f as { blob: Blob }).blob);
+    }
+    if ((f as { data?: string }).data) {
+      const raw = (f as { data: string }).data;
+      const mime = f.mimeType || 'image/jpeg';
+      return raw.startsWith('data:') ? raw : `data:${mime};base64,${raw}`;
+    }
+    if (f.path) {
+      const src = Capacitor.convertFileSrc(f.path);
+      const res = await fetch(src);
+      const blob = await res.blob();
+      return this.blobToDataUrl(blob);
+    }
+    throw new Error('Unsupported image from picker');
+  }
+
+  /** Web / PWA: `<input type="file" accept="image/*">` so users can choose any image file. */
+  private pickImageViaHiddenInput(): Promise<string | null> {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+
+      let settled = false;
+      const finish = (v: string | null) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('focus', onRefocus, true);
+        input.remove();
+        resolve(v);
+      };
+
+      const onRefocus = () => {
+        setTimeout(() => {
+          if (!settled && (!input.files || input.files.length === 0)) {
+            finish(null);
+          }
+        }, 500);
+      };
+      window.addEventListener('focus', onRefocus, true);
+
+      input.onchange = () => {
+        window.removeEventListener('focus', onRefocus, true);
+        const file = input.files?.[0];
+        if (!file) {
+          finish(null);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => finish(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => finish(null);
+        reader.readAsDataURL(file);
+      };
+
+      input.click();
+    });
   }
 
   

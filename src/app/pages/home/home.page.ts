@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { AlertController, LoadingController } from '@ionic/angular';
+import { AlertController, LoadingController, ModalController } from '@ionic/angular';
+import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
 import { FirebaseService } from '../../services/firebase.service';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
@@ -21,11 +22,13 @@ export class HomePage implements OnInit, OnDestroy {
   welcomeFirstName = 'there';
 
   
-  userPhoto = '';
   userName = '';
 
-  /** Selected patient profile image for header (replaces ALALA logo on Home). */
+  /** Patient-record photo only (not caregiver account photo) — Home header. */
   patientProfilePhoto = '';
+
+  /** Cached bust URL for Home header avatar. */
+  headerAvatarUrl = '';
 
   
   todayStats = {
@@ -47,6 +50,7 @@ export class HomePage implements OnInit, OnDestroy {
   constructor(
     private router: Router,
     private alertCtrl: AlertController,
+    private modalCtrl: ModalController,
     private loadingCtrl: LoadingController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
@@ -62,7 +66,11 @@ export class HomePage implements OnInit, OnDestroy {
     void this.refreshStreakAndGreeting();
 
     
-    this.profileListener = () => this.loadUserProfile();
+    this.profileListener = () => {
+      void this.loadUserProfile().then(() =>
+        this.refreshSelectedPatientPhoto().then(() => this.syncHeaderAvatarFromSources())
+      );
+    };
     window.addEventListener('user-profile-updated', this.profileListener);
 
     this.caregiverToggleListener = () => this.onPatientModeToggle();
@@ -279,58 +287,55 @@ export class HomePage implements OnInit, OnDestroy {
       
       
       if (userProfile) {
-        
         this.userName = userProfile.name || userProfile.patientInfo?.name || 'User';
-        
-        this.userPhoto = userProfile.photo ? `${userProfile.photo}?t=${Date.now()}` : '';
-        
-        
       } else {
-        
         const user = this.firebaseService.getCurrentUser();
         this.userName = user?.displayName || 'Guest';
-        this.userPhoto = '';
-        
-        
       }
-      
-      
+
       if (!this.userName || this.userName === 'Guest') {
         const raw = localStorage.getItem('userData');
         const data = raw ? JSON.parse(raw) : {};
         this.userName = data?.name || data?.caregiverInfo?.name || data?.patientInfo?.name || 'User';
-        this.userPhoto = data?.photo ? `${data.photo}?t=${Date.now()}` : '';
-        
-        
       }
       
       
       this.syncWelcomeFirstName();
+      this.syncHeaderAvatarFromSources();
       this.cdr.detectChanges();
       
     } catch (e) {
       console.warn('Error loading user profile:', e);
-      this.userPhoto = '';
       this.userName = 'User';
       this.syncWelcomeFirstName();
+      this.syncHeaderAvatarFromSources();
     }
   }
 
+  /** Home shows only the selected patient’s stored photo (never caregiver/trusted-fam account photo). */
+  private syncHeaderAvatarFromSources(): void {
+    const raw = (this.patientProfilePhoto || '').trim();
+    const base = raw.split('?')[0];
+    this.headerAvatarUrl = base ? `${base}?t=${Date.now()}` : '';
+    this.cdr.markForCheck();
+  }
+
   private async refreshSelectedPatientPhoto(): Promise<void> {
-    const pid = localStorage.getItem('selectedPatientId');
-    if (!pid) {
+    const user = this.firebaseService.getCurrentUser();
+    if (!user) {
       this.patientProfilePhoto = '';
+      this.syncHeaderAvatarFromSources();
       return;
     }
     try {
-      const list = await this.firebaseService.getPatients();
-      const p = list.find((x) => x.id === pid);
-      const url = ((p?.photo || '') as string).trim();
-      this.patientProfilePhoto = url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : '';
+      const url = (await this.firebaseService.getPatientRecordPhotoUrlForCurrentScope()).trim();
+      this.patientProfilePhoto = url
+        ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
+        : '';
     } catch {
       this.patientProfilePhoto = '';
     }
-    this.cdr.markForCheck();
+    this.syncHeaderAvatarFromSources();
   }
 
   
@@ -347,7 +352,8 @@ export class HomePage implements OnInit, OnDestroy {
       
       await Promise.all([
         this.loadUserProfile(),
-        this.loadTodayStats()
+        this.loadTodayStats(),
+        this.refreshSelectedPatientPhoto()
       ]);
 
       await loading.dismiss();
@@ -417,28 +423,29 @@ export class HomePage implements OnInit, OnDestroy {
   }
 
   public async promptExitPatientMode() {
-    const alert = await this.alertCtrl.create({
-      header: 'Exit Patient Mode',
-      message: 'Enter your caregiver password to return to standard mode.',
-      cssClass: 'alala-ion-alert',
-      inputs: [
-        {
-          name: 'pin',
-          type: 'password',
-          placeholder: 'Enter password',
-          attributes: { maxlength: 32 }
-        }
-      ],
-      buttons: [
-        { text: 'Cancel', role: 'cancel' },
-        {
-          text: 'Unlock',
-          handler: async (data) => this.verifyAndExitPatientMode(data?.pin)
-        }
-      ],
-      backdropDismiss: false
+    const modal = await this.modalCtrl.create({
+      component: PasswordEntryModalComponent,
+      cssClass: 'app-password-entry-sheet',
+      componentProps: {
+        title: 'Exit Patient Mode',
+        message: 'Enter your caregiver password to return to standard mode.',
+        primaryButtonText: 'Unlock',
+        fields: [
+          {
+            key: 'pin',
+            label: 'Password',
+            placeholder: 'Enter password',
+            maxlength: 32,
+            autocomplete: 'off',
+          },
+        ],
+      },
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
+    if (!data?.confirmed || !data.values) return;
+    const pin = (data.values['pin'] || '').trim();
+    await this.verifyAndExitPatientMode(pin);
   }
 
   private async verifyAndExitPatientMode(inputPin: string) {

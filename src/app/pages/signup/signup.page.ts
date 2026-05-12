@@ -18,6 +18,8 @@ export class SignupPage implements ViewWillEnter {
   phoneNumber: string = '';
   password: string = '';
   confirmPassword: string = '';
+  showPassword = false;
+  showConfirmPassword = false;
   /** Set after user picks on the role sheet. */
   accountRole: 'caregiver' | 'family_member' | null = null;
   isLoading: boolean = false;

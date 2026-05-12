@@ -56,7 +56,10 @@
           </div>
           <div class="header-text">
             <h2>Patient Information</h2>
-            <p>Essential patient details</p>
+            <p *ngIf="!(isEditingPatient && !isPatientMode)">Essential patient details</p>
+            <p *ngIf="isEditingPatient && !isPatientMode" class="header-text__hint">
+              Profile photo is optional. Fields below show this patient’s saved details.
+            </p>
           </div>
         </div>
         <div class="card-header-actions" *ngIf="isEditingPatient && !isPatientMode">
@@ -66,11 +69,23 @@
           <div class="card-menu" *ngIf="showPatientEditPhotoMenu" (click)="$event.stopPropagation()">
             <button type="button" class="card-menu__item" (click)="onPatientEditTakePhoto()">Take photo</button>
             <button type="button" class="card-menu__item" (click)="onPatientEditChoosePhoto()">Choose photo</button>
+            <button
+              type="button"
+              class="card-menu__item card-menu__item--danger"
+              *ngIf="getPatientPhotoUrl()"
+              (click)="removePatientProfilePhoto()"
+            >
+              Remove photo
+            </button>
           </div>
         </div>
       </div>
       
       <div class="patient-details">
+        <p class="edit-context-hint" *ngIf="isEditingPatient && !isPatientMode">
+          Editing values shown in the fields below. They match what’s on file until you change them.
+        </p>
+
         <div class="detail-item" *ngIf="!(isEditingPatient && !isPatientMode)">
           <div class="detail-icon">
             <ion-icon name="person-outline"></ion-icon>
@@ -215,33 +230,35 @@
       </div>
       
       <div class="caregiver-details">
-        <div class="detail-item" *ngIf="caregiverInfo?.name">
+        <div class="detail-item" *ngIf="caregiverInfo">
           <div class="detail-icon">
             <ion-icon name="person-outline"></ion-icon>
           </div>
           <div class="detail-content">
             <span class="detail-label">Full Name</span>
-            <span class="detail-value">{{ caregiverInfo?.name }}</span>
+            <span class="detail-value">{{ caregiverInfo.name || '—' }}</span>
           </div>
         </div>
-        
-        <div class="detail-item" *ngIf="caregiverInfo?.phone">
+
+        <div class="detail-item" *ngIf="caregiverInfo">
           <div class="detail-icon">
             <ion-icon name="call-outline"></ion-icon>
           </div>
           <div class="detail-content">
             <span class="detail-label">Phone Number</span>
-            <span class="detail-value">{{ caregiverInfo?.phone }}</span>
+            <span class="detail-value">{{ caregiverInfo.phone || '—' }}</span>
           </div>
         </div>
-        
-        <div class="detail-item" *ngIf="caregiverInfo?.email">
+
+        <div class="detail-item" *ngIf="caregiverInfo">
           <div class="detail-icon">
             <ion-icon name="mail-outline"></ion-icon>
           </div>
           <div class="detail-content">
             <span class="detail-label">Email Address</span>
-            <span class="detail-value">{{ caregiverInfo?.email }}</span>
+            <span class="detail-value">{{
+              caregiverInfo.email && caregiverInfo.email !== 'No email provided' ? caregiverInfo.email : '—'
+            }}</span>
           </div>
         </div>
         

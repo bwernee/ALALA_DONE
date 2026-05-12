@@ -12,6 +12,8 @@ import { resolveAuthEmailOrPhone } from '../../utils/auth-email.utils';
 export class LoginPage {
   email: string = '';
   password: string = '';
+  /** Toggle visibility when entering password (double-check typing). */
+  showPassword = false;
   isLoading: boolean = false;
 
   constructor(

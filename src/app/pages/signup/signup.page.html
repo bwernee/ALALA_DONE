@@ -137,26 +137,50 @@
               </ion-input>
             </ion-item>
 
-            <ion-item class="custom-input">
+            <ion-item class="custom-input custom-input--password">
               <ion-icon name="lock-closed-outline" slot="start"></ion-icon>
-              <ion-input
-                type="password"
-                placeholder="Password"
-                [(ngModel)]="password"
-                name="password"
-                autocomplete="new-password">
-              </ion-input>
+              <div class="auth-password-row">
+                <ion-input
+                  [type]="showPassword ? 'text' : 'password'"
+                  placeholder="Password"
+                  [(ngModel)]="password"
+                  name="password"
+                  autocomplete="new-password"
+                  autocapitalize="off"
+                  spellcheck="false">
+                </ion-input>
+                <ion-button
+                  fill="clear"
+                  type="button"
+                  class="auth-password-toggle"
+                  (click)="showPassword = !showPassword"
+                  [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'">
+                  <ion-icon [name]="showPassword ? 'eye-off-outline' : 'eye-outline'" slot="icon-only"></ion-icon>
+                </ion-button>
+              </div>
             </ion-item>
 
-            <ion-item class="custom-input">
+            <ion-item class="custom-input custom-input--password">
               <ion-icon name="checkmark-circle-outline" slot="start"></ion-icon>
-              <ion-input
-                type="password"
-                placeholder="Confirm password"
-                [(ngModel)]="confirmPassword"
-                name="confirmPassword"
-                autocomplete="new-password">
-              </ion-input>
+              <div class="auth-password-row">
+                <ion-input
+                  [type]="showConfirmPassword ? 'text' : 'password'"
+                  placeholder="Confirm password"
+                  [(ngModel)]="confirmPassword"
+                  name="confirmPassword"
+                  autocomplete="new-password"
+                  autocapitalize="off"
+                  spellcheck="false">
+                </ion-input>
+                <ion-button
+                  fill="clear"
+                  type="button"
+                  class="auth-password-toggle"
+                  (click)="showConfirmPassword = !showConfirmPassword"
+                  [attr.aria-label]="showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'">
+                  <ion-icon [name]="showConfirmPassword ? 'eye-off-outline' : 'eye-outline'" slot="icon-only"></ion-icon>
+                </ion-button>
+              </div>
             </ion-item>
           </div>
         </form>

@@ -1,10 +1,12 @@
 import { Component, OnInit } from '@angular/core';
 import { Location } from '@angular/common';
-import { LoadingController, PopoverController } from '@ionic/angular';
+import { Router } from '@angular/router';
+import { LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
 import { FirebaseService } from '../../services/firebase.service';
 import { MediaService } from '../../services/media.service';
 import { AppToastService } from '../../services/app-toast.service';
 import { AccountProfileMenuPopoverComponent } from './account-profile-menu-popover.component';
+import { ConfirmService } from '../../services/confirm.service';
 
 type AccountRole = 'patient' | 'caregiver' | 'standard' | 'family_member' | undefined;
 
@@ -29,7 +31,7 @@ const MAX_PROFILE_PHOTO_BYTES = 900_000;
   styleUrls: ['./account-profile.page.scss'],
   standalone: false
 })
-export class AccountProfilePage implements OnInit {
+export class AccountProfilePage implements OnInit, ViewWillEnter {
   displayName = '';
   email = '';
   photoUrl = '';
@@ -48,30 +50,75 @@ export class AccountProfilePage implements OnInit {
 
   constructor(
     private location: Location,
+    private router: Router,
     private firebaseService: FirebaseService,
     private mediaService: MediaService,
     private popoverCtrl: PopoverController,
     private loadingCtrl: LoadingController,
-    private appToast: AppToastService
+    private appToast: AppToastService,
+    private confirmService: ConfirmService
   ) {}
 
   ngOnInit(): void {
     void this.loadProfile();
   }
 
-  get roleLabel(): string {
-    if (this.role === 'family_member') return 'Trusted Family';
-    if (this.role === 'caregiver' || this.role === 'standard') return 'Caregiver';
-    if (this.role === 'patient') return 'Patient';
-    return 'Account';
+  /** Reload when opening / returning so saved Firestore data always shows. */
+  async ionViewWillEnter(): Promise<void> {
+    await this.loadProfile();
   }
 
   get subtitle(): string {
     return this.role === 'family_member' ? 'Trusted family profile' : 'Caregiver profile';
   }
 
+  /** Same card titles as the Caregiver Information block on Profile. */
+  get caregiverCardHeading(): string {
+    return this.role === 'family_member' ? 'Trusted Family' : 'Caregiver Information';
+  }
+
+  get caregiverCardSubheading(): string {
+    return this.role === 'family_member' ? 'Your account details' : 'Primary caregiver details';
+  }
+
   goBack(): void {
     this.location.back();
+  }
+
+  async logout() {
+    const ok = await this.confirmService.confirm({
+      title: 'Log out?',
+      message: 'You will need to sign in again to use the app.',
+      confirmText: 'Log out',
+      cancelText: 'Cancel',
+      tone: 'danger'
+    });
+    if (!ok) return;
+
+    const ok2 = await this.confirmService.confirm({
+      title: 'Are you sure?',
+      message: 'This will sign you out of the app.',
+      confirmText: 'Log out',
+      cancelText: 'Back',
+      tone: 'danger'
+    });
+    if (!ok2) return;
+
+    try {
+      await this.firebaseService.logout();
+    } catch (e) {
+      console.warn('Logout error (continuing redirect):', e);
+    }
+
+    try {
+      localStorage.removeItem('userLoggedIn');
+      localStorage.removeItem('userEmail');
+      localStorage.removeItem('userId');
+      localStorage.removeItem('userData');
+      localStorage.removeItem('selectedPatientId');
+    } catch {}
+
+    this.router.navigate(['/']);
   }
 
   async openMenu(ev: Event): Promise<void> {
@@ -136,6 +183,33 @@ export class AccountProfilePage implements OnInit {
     }
   }
 
+  /** Profile photo is optional — remove stored photo and use the default icon. */
+  async removeProfilePhoto(): Promise<void> {
+    this.closeEditPhotoMenu();
+    const hasStored = !!(this.photoUrl || '').trim() || !!(this.editPhotoUrl || '').trim();
+    if (!hasStored) return;
+
+    const ok = await this.confirmService.confirm({
+      title: 'Remove profile photo?',
+      message: 'You can add a photo again anytime. Saving other profile fields does not require a photo.',
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      tone: 'danger'
+    });
+    if (!ok) return;
+
+    try {
+      await this.firebaseService.clearAccountProfilePhoto();
+      this.photoUrl = '';
+      this.editPhotoUrl = '';
+      await this.loadProfile();
+      await this.syncSavedProfileToLocalCache();
+      await this.appToast.show('Profile photo removed.', { color: 'success' });
+    } catch (e: any) {
+      await this.appToast.show(e?.message || 'Could not remove photo.', { color: 'danger' });
+    }
+  }
+
   async saveEdits(): Promise<void> {
     const firstName = (this.editFirstName || '').trim();
     const lastName = (this.editLastName || '').trim();
@@ -145,6 +219,14 @@ export class AccountProfilePage implements OnInit {
       return;
     }
 
+    const ok = await this.confirmService.confirm({
+      title: 'Save changes?',
+      message: 'Save updates to your profile?',
+      confirmText: 'Save',
+      cancelText: 'Cancel'
+    });
+    if (!ok) return;
+
     this.isSaving = true;
     const loading = await this.loadingCtrl.create({ message: 'Saving...' });
     await loading.present();
@@ -152,27 +234,30 @@ export class AccountProfilePage implements OnInit {
     try {
       const email = (this.editEmail || '').trim();
       const phone = (this.editPhone || '').trim();
-      let photo = (this.editPhotoUrl || '').trim();
-
-      // If the user selected a new image, upload it to Firebase Storage and store a URL in Firestore.
-      if (photo.startsWith('data:image/')) {
-        photo = await this.firebaseService.updateAccountProfilePhoto(photo);
+      const rawPhoto = (this.editPhotoUrl || '').trim();
+      let photoOut: string | undefined;
+      if (rawPhoto.startsWith('data:image/')) {
+        photoOut = await this.firebaseService.updateAccountProfilePhoto(rawPhoto);
+      } else if (rawPhoto) {
+        photoOut = rawPhoto;
       }
 
       await this.firebaseService.updateUserProfile({
         name,
-        photo: photo || undefined,
+        ...(photoOut !== undefined ? { photo: photoOut } : {}),
+        email: email || null,
         caregiverInfo: {
           name,
-          contactEmail: email || undefined,
-          contactPhone: phone || undefined,
-        }
+          contactEmail: email,
+          contactPhone: phone,
+        },
       });
 
       await this.appToast.show('Profile updated successfully!', { color: 'success' });
       this.isEditing = false;
       this.showEditPhotoMenu = false;
       await this.loadProfile();
+      await this.syncSavedProfileToLocalCache();
     } catch (e: any) {
       await this.appToast.show(e?.message || 'Failed to save profile.', { color: 'danger' });
     } finally {
@@ -184,17 +269,85 @@ export class AccountProfilePage implements OnInit {
   private async loadProfile(): Promise<void> {
     try {
       const profile = (await this.firebaseService.getUserProfile()) as AccountProfileData | null;
-      if (!profile) return;
+      const auth = this.firebaseService.getCurrentUser();
 
-      this.email = profile.caregiverInfo?.contactEmail || profile.email || '';
+      if (!profile) {
+        this.email = auth?.email || '';
+        this.phone = auth?.phoneNumber || '';
+        return;
+      }
+
+      this.email =
+        (profile.caregiverInfo?.contactEmail || '').trim() ||
+        (profile.email || '').trim() ||
+        (auth?.email || '').trim() ||
+        '';
       this.role = profile.role;
       this.photoUrl = profile.photo || '';
 
-      this.displayName = profile.caregiverInfo?.name || profile.name || profile.email || '';
-      this.phone = profile.caregiverInfo?.contactPhone || '';
-      this.accountCreated = profile.createdAt ? new Date(profile.createdAt) : null;
+      this.displayName =
+        (profile.caregiverInfo?.name || '').trim() ||
+        (profile.name || '').trim() ||
+        this.email ||
+        '';
+      const rootPhone = ((profile as { phoneNumber?: string }).phoneNumber || '').toString().trim();
+      this.phone =
+        (profile.caregiverInfo?.contactPhone || '').trim() ||
+        rootPhone ||
+        (auth?.phoneNumber || '').trim() ||
+        '';
+      this.accountCreated = this.parseProfileDate(profile.createdAt);
     } catch (e) {
       console.warn('AccountProfile loadProfile:', e);
+    }
+  }
+
+  private parseProfileDate(raw: unknown): Date | null {
+    if (raw == null || raw === '') return null;
+    if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+    if (typeof raw === 'string') {
+      const d = new Date(raw);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    const maybe = raw as { toDate?: () => Date };
+    if (typeof maybe.toDate === 'function') {
+      try {
+        const d = maybe.toDate();
+        return d instanceof Date && !isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** Keep cached `userData` + broadcast in sync with Firestore (Home, dashboard header, etc.). */
+  private async syncSavedProfileToLocalCache(): Promise<void> {
+    try {
+      const p = await this.firebaseService.getUserProfile();
+      if (!p) return;
+      const raw = localStorage.getItem('userData');
+      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      const prevCg = (prev['caregiverInfo'] as Record<string, unknown> | undefined) || {};
+      const cg = (p as { caregiverInfo?: Record<string, unknown> }).caregiverInfo || {};
+      const photoVal = (p as { photo?: string }).photo;
+      const rootPhone = (p as { phoneNumber?: string }).phoneNumber;
+      const merged: Record<string, unknown> = {
+        ...prev,
+        name: (p as { name?: string }).name ?? prev['name'],
+        email: (p as { email?: string }).email ?? prev['email'],
+        caregiverInfo: { ...prevCg, ...cg },
+        ...(rootPhone !== undefined && rootPhone !== null
+          ? { phoneNumber: rootPhone }
+          : {})
+      };
+      if (photoVal && String(photoVal).trim()) merged['photo'] = photoVal;
+      else delete merged['photo'];
+
+      localStorage.setItem('userData', JSON.stringify(merged));
+      window.dispatchEvent(new CustomEvent('user-profile-updated'));
+    } catch {
+      /* ignore */
     }
   }
 

@@ -17,7 +17,7 @@ import {
 } from '@angular/fire/auth';
 import { Firestore, doc, setDoc, getDoc, addDoc, collection, query, where, orderBy, limit, getDocs, updateDoc, deleteDoc, writeBatch, deleteField } from '@angular/fire/firestore';
 import { onSnapshot, Unsubscribe } from '@firebase/firestore';
-import { Storage, ref, uploadBytes, uploadString, getDownloadURL, deleteObject } from '@angular/fire/storage';
+import { Storage, ref, uploadBytes, getDownloadURL, deleteObject } from '@angular/fire/storage';
 import { CloudinaryService } from './cloudinary.service';
 import { calculateAge, formatFullName, readPatientDetailsDisplayNameFromLocalStorage } from '../utils/patient-utils';
 import { emptyCategoryStatsRows, stripAccuracyFromRecordRows } from '../utils/game-category-stats';
@@ -342,6 +342,30 @@ export class FirebaseService {
   constructor() {
   }
 
+  /**
+   * Firebase Storage `uploadBytes` can hang indefinitely on some mobile networks without rejecting.
+   * We time out and fall back to Cloudinary in callers, and also cap slow Firestore writes.
+   */
+  private async limitPromiseTime<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, rej) => {
+      timeoutId = setTimeout(
+        () =>
+          rej(
+            new Error(
+              `${label} timed out after ${Math.round(ms / 1000)}s. Check your connection and try again.`
+            )
+          ),
+        ms
+      );
+    });
+    try {
+      return await Promise.race([p, timeout]);
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
+  }
+
   private getCaregiverId(): string | null {
     return this.getCurrentUser()?.uid ?? null;
   }
@@ -395,6 +419,40 @@ export class FirebaseService {
     const patientId = this.getPatientId();
     if (!caregiverId || !patientId) return null;
     return { caregiverId, patientId };
+  }
+
+  /**
+   * Patient record photo only (`patientInfo/details`, then patient root).
+   * Does not use the caregiver/trusted-family account `caregiver/{uid}.photo` fallback.
+   * Home header uses this so caregiver avatars appear only on Patients dashboard + Account profile.
+   */
+  async getPatientRecordPhotoUrlForCurrentScope(): Promise<string> {
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId();
+    if (!cgId || !pid) return '';
+
+    const detailsRef = doc(
+      this.firestore,
+      'caregiver',
+      cgId,
+      'patients',
+      pid,
+      'patientInfo',
+      'details'
+    );
+    const detailsSnap = await getDoc(detailsRef);
+    if (detailsSnap.exists()) {
+      const ph = detailsSnap.data()['photo'];
+      if (typeof ph === 'string' && ph.trim()) return ph.trim();
+    }
+
+    const rootRef = doc(this.firestore, 'caregiver', cgId, 'patients', pid);
+    const rootSnap = await getDoc(rootRef);
+    if (rootSnap.exists()) {
+      const ph = rootSnap.data()['photo'];
+      if (typeof ph === 'string' && ph.trim()) return ph.trim();
+    }
+    return '';
   }
 
   /** Streak days for Brain Games UI (0 if last play was more than a day ago). */
@@ -1093,6 +1151,7 @@ export class FirebaseService {
     /** Convenience fields stored on the caregiver doc root. */
     name?: string;
     photo?: string;
+    email?: string | null;
     role?: 'patient' | 'caregiver' | 'standard' | 'family_member';
     patientInfo?: {
       name: string;
@@ -1101,21 +1160,57 @@ export class FirebaseService {
       notes?: string;
     };
     caregiverInfo?: {
-      name: string;
-      contactEmail?: string;
-      contactPhone?: string;
+      name?: string;
+      contactEmail?: string | null;
+      contactPhone?: string | null;
       notes?: string;
+      relationship?: string;
     };
   }): Promise<void> {
     const user = this.getCurrentUser();
     if (!user) throw new Error('User not authenticated');
 
-    const updates: Partial<UserData> = {
-      ...profileData,
-      lastLoginAt: new Date().toISOString()
+    const ref = doc(this.firestore, 'caregiver', user.uid);
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+
+    const out: Record<string, unknown> = {
+      lastLoginAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
-    await updateDoc(doc(this.firestore, 'caregiver', user.uid), updates);
+    if (profileData.name !== undefined) out['name'] = profileData.name;
+    if (profileData.photo !== undefined) out['photo'] = profileData.photo;
+    if (profileData.email !== undefined) out['email'] = profileData.email;
+    if (profileData.role !== undefined) out['role'] = profileData.role;
+
+    if (profileData.patientInfo !== undefined) {
+      out['patientInfo'] = {
+        ...((existing['patientInfo'] as Record<string, unknown>) || {}),
+        ...this.sanitizeForFirestore(profileData.patientInfo as Record<string, unknown>),
+      };
+    }
+
+    if (profileData.caregiverInfo !== undefined) {
+      const cgIn = profileData.caregiverInfo;
+      const prevCg = (existing['caregiverInfo'] as Record<string, unknown>) || {};
+      const nextCg: Record<string, unknown> = { ...prevCg };
+      if (cgIn.name !== undefined) nextCg['name'] = cgIn.name;
+      if (cgIn.contactEmail !== undefined) {
+        const t = (cgIn.contactEmail ?? '').toString().trim();
+        nextCg['contactEmail'] = t || null;
+      }
+      if (cgIn.contactPhone !== undefined) {
+        const t = (cgIn.contactPhone ?? '').toString().trim();
+        nextCg['contactPhone'] = t || null;
+        out['phoneNumber'] = t || null;
+      }
+      if (cgIn.notes !== undefined) nextCg['notes'] = cgIn.notes;
+      if (cgIn.relationship !== undefined) nextCg['relationship'] = cgIn.relationship;
+      out['caregiverInfo'] = nextCg;
+    }
+
+    await setDoc(ref, this.sanitizeForFirestore(out) as unknown as UserData, { merge: true });
   }
 
   /**
@@ -1137,17 +1232,54 @@ export class FirebaseService {
     const ext = mime.includes('png') ? 'png' : 'jpg';
     const path = `profile/avatar_${Date.now()}.${ext}`;
     const storageRef = ref(this.storage, `caregiver/${user.uid}/${path}`);
-    const snapshot = await uploadBytes(storageRef, blob);
-    const url = await getDownloadURL(snapshot.ref);
+
+    let url: string;
+    try {
+      url = await this.limitPromiseTime(
+        (async () => {
+          const snapshot = await uploadBytes(storageRef, blob);
+          return getDownloadURL(snapshot.ref);
+        })(),
+        45000,
+        'Account photo upload'
+      );
+    } catch (storageErr: unknown) {
+      console.warn(
+        'Firebase Storage account photo upload failed or stalled; using Cloudinary:',
+        storageErr
+      );
+      const cu = await this.limitPromiseTime(
+        this.cloudinaryService.uploadAccountProfileImageFromDataUrl(dataUrl, user.uid),
+        90000,
+        'Cloudinary account photo'
+      );
+      url = cu.secureUrl;
+    }
+
     const ts = new Date().toISOString();
 
-    await setDoc(
-      doc(this.firestore, 'caregiver', user.uid),
-      this.sanitizeForFirestore({ photo: url, updatedAt: ts }),
-      { merge: true }
+    await this.limitPromiseTime(
+      setDoc(
+        doc(this.firestore, 'caregiver', user.uid),
+        this.sanitizeForFirestore({ photo: url, updatedAt: ts }),
+        { merge: true }
+      ),
+      60000,
+      'Saving account photo'
     );
 
     return url;
+  }
+
+  /** Clear account profile photo in Firestore (photo is optional). */
+  async clearAccountProfilePhoto(): Promise<void> {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('User not authenticated');
+
+    await updateDoc(doc(this.firestore, 'caregiver', user.uid), {
+      photo: deleteField(),
+      updatedAt: new Date().toISOString()
+    });
   }
 
   
@@ -4243,32 +4375,74 @@ export class FirebaseService {
       throw new Error('Invalid image');
     }
 
+    const res = await fetch(prepared);
+    const blob = await res.blob();
+    if (!blob?.size) throw new Error('Invalid image');
+    const mime = (blob.type || '').toLowerCase();
+    const ext = mime.includes('png') ? 'png' : 'jpg';
+    const path = `profile/avatar_${Date.now()}.${ext}`;
+    const storageRef = ref(this.storage, `caregiver/${cgId}/patients/${pid}/${path}`);
+
     let url: string;
     try {
-      const path = `profile/avatar_${Date.now()}.jpg`;
-      const storageRef = ref(this.storage, `caregiver/${cgId}/patients/${pid}/${path}`);
-      const snapshot = await uploadString(storageRef, prepared, 'data_url');
-      url = await getDownloadURL(snapshot.ref);
+      url = await this.limitPromiseTime(
+        (async () => {
+          const snapshot = await uploadBytes(storageRef, blob);
+          return getDownloadURL(snapshot.ref);
+        })(),
+        45000,
+        'Patient photo upload'
+      );
     } catch (storageErr: unknown) {
       console.warn(
-        'Firebase Storage patient photo upload failed (deploy storage.rules or check auth); using Cloudinary:',
+        'Firebase Storage patient photo failed or stalled (rules/auth/network); using Cloudinary:',
         storageErr
       );
-      const cu = await this.cloudinaryService.uploadPatientProfileImageFromDataUrl(prepared, {
-        caregiverId: cgId,
-        patientId: pid
-      });
+      const cu = await this.limitPromiseTime(
+        this.cloudinaryService.uploadPatientProfileImageFromDataUrl(prepared, {
+          caregiverId: cgId,
+          patientId: pid
+        }),
+        90000,
+        'Cloudinary patient photo'
+      );
       url = cu.secureUrl;
     }
+
     const ts = new Date().toISOString();
 
     const patientDetailsRef = doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'patientInfo', 'details');
-    await setDoc(patientDetailsRef, this.sanitizeForFirestore({ photo: url, updatedAt: ts }), { merge: true });
-
     const patientRootRef = doc(this.firestore, 'caregiver', cgId, 'patients', pid);
-    await setDoc(patientRootRef, this.sanitizeForFirestore({ photo: url, updatedAt: ts }), { merge: true });
+    await this.limitPromiseTime(
+      Promise.all([
+        setDoc(
+          patientDetailsRef,
+          this.sanitizeForFirestore({ photo: url, updatedAt: ts }),
+          { merge: true }
+        ),
+        setDoc(patientRootRef, this.sanitizeForFirestore({ photo: url, updatedAt: ts }), { merge: true })
+      ]),
+      60000,
+      'Saving patient photo'
+    );
 
     return url;
+  }
+
+  /** Remove stored patient profile photo (photo is optional). */
+  async clearPatientProfilePhoto(patientId?: string): Promise<void> {
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId(patientId);
+    if (!cgId || !pid) throw new Error('User not authenticated');
+
+    const ts = new Date().toISOString();
+    const patch = { photo: deleteField(), updatedAt: ts };
+
+    const patientDetailsRef = doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'patientInfo', 'details');
+    const patientRootRef = doc(this.firestore, 'caregiver', cgId, 'patients', pid);
+
+    await setDoc(patientDetailsRef, patch, { merge: true });
+    await setDoc(patientRootRef, patch, { merge: true });
   }
 
   /** Delete a patient and all their data */

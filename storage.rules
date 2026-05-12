@@ -24,6 +24,16 @@ service firebase.storage {
     }
 
     /**
+     * Account profile photos (caregiver / patient-role / trusted-family own avatar):
+     * caregiver/{caregiverUid}/profile/...
+     * Not under patients/ — must be explicit or uploads were denied by the catch‑all.
+     */
+    match /caregiver/{caregiverId}/profile/{allPaths=**} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == caregiverId;
+    }
+
+    /**
      * Patient photos and files live under:
      * caregiver/{caregiverUid}/patients/{patientId}/...
      */

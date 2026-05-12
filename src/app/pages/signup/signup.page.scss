@@ -383,6 +383,32 @@
           --placeholder-color: #999;
           font-weight: 500;
         }
+
+        &.custom-input--password {
+          --padding-end: 8px;
+          align-items: center;
+
+          .auth-password-row {
+            display: flex;
+            align-items: center;
+            flex: 1;
+            min-width: 0;
+            gap: 4px;
+          }
+
+          .auth-password-toggle {
+            margin: 0;
+            flex-shrink: 0;
+            --padding-start: 8px;
+            --padding-end: 8px;
+
+            ion-icon {
+              margin: 0;
+              font-size: 22px;
+              color: var(--app-primary);
+            }
+          }
+        }
       }
     }
 
