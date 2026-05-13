@@ -21,14 +21,14 @@
     padding: 4px 20px 8px;
     box-sizing: border-box;
     scrollbar-width: thin;
-    scrollbar-color: rgba(17, 94, 89, 0.35) transparent;
+    scrollbar-color: rgba(var(--app-primary-rgb), 0.35) transparent;
 
     &::-webkit-scrollbar {
       height: 5px;
     }
 
     &::-webkit-scrollbar-thumb {
-      background: rgba(17, 94, 89, 0.35);
+      background: rgba(var(--app-primary-rgb), 0.35);
       border-radius: 999px;
     }
 
@@ -63,7 +63,7 @@
     font-weight: 600;
     padding: 10px 18px;
     border-radius: 999px;
-    background: #f1f5f9;
+    background: rgba(var(--app-primary-rgb), 0.08);
     color: #64748b;
     transition:
       background 0.2s ease,
@@ -71,13 +71,13 @@
       box-shadow 0.2s ease;
 
     &.is-active {
-      background: #115e59;
+      background: linear-gradient(135deg, var(--app-primary), rgba(var(--app-primary-rgb), 0.88));
       color: #fff;
-      box-shadow: 0 4px 14px rgba(17, 94, 89, 0.35);
+      box-shadow: 0 4px 14px rgba(var(--app-primary-rgb), 0.35);
     }
 
     &:focus-visible {
-      outline: 2px solid #115e59;
+      outline: 2px solid var(--app-primary);
       outline-offset: 2px;
     }
 
@@ -677,29 +677,10 @@
 }
 
 /* Match Category Performance toolbar look */
-ion-header ion-toolbar {
-  --background: linear-gradient(135deg, #c9a8f6 0%, #e8c9ff 100%);
-  --color: #1e293b;
-  --min-height: 64px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  padding: 0 8px;
-}
-
-ion-header ion-title {
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: 0.2px;
-}
-
-.header-title {
-  font-weight: 900;
-  font-size: 20px;
-  letter-spacing: 0.5px;
-  color: #1e293b;
-}
-
-.header-spacer {
-  height: 10px;
+/* Statistics: align tab strip with app container (global lavender-container already pads). */
+.statistics-screen .stats-game-tabs-scroll {
+  margin-inline: 0;
+  padding-inline: 0;
 }
 
 /* Statistics metrics: three-column row at all breakpoints (compact on small screens). */

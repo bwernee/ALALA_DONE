@@ -1550,6 +1550,63 @@ ion-button {
     h4 {
       margin: 0 0 8px;
     }
+
+    .contact-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      background: #f9f5ff;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      border: 1px solid rgba(var(--app-primary-rgb), 0.1);
+
+      .contact-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--app-primary), var(--app-primary));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+
+        ion-icon {
+          color: white;
+          font-size: 18px;
+        }
+      }
+
+      .contact-info {
+        flex: 1;
+        min-width: 0;
+
+        .contact-name {
+          font-size: 0.95rem;
+          color: var(--app-text);
+          font-weight: 600;
+          margin-bottom: 2px;
+        }
+
+        .contact-code {
+          font-size: 0.85rem;
+          color: #6b7280;
+        }
+      }
+    }
+
+    .trusted-family-cancel-invite {
+      flex-shrink: 0;
+      margin-left: auto;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--app-primary);
+      background: rgba(var(--app-primary-rgb), 0.08);
+      border: 1px solid rgba(var(--app-primary-rgb), 0.25);
+      border-radius: 999px;
+      cursor: pointer;
+    }
   }
 
   .trusted-family-list--access {

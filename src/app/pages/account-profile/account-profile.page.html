@@ -32,7 +32,7 @@
             <h2>{{ caregiverCardHeading }}</h2>
             <p *ngIf="!isEditing">{{ caregiverCardSubheading }}</p>
             <p *ngIf="isEditing" class="header-text__hint">
-              Profile photo is optional. Edit first and last name, email, or phone below.
+              Photo is optional. Edit your details below.
             </p>
           </div>
         </div>
@@ -57,7 +57,7 @@
           </div>
           <div class="detail-content">
             <span class="detail-label">Full Name</span>
-            <span class="detail-value">{{ displayName || '—' }}</span>
+            <span class="detail-value">{{ displayName || 'Not set' }}</span>
           </div>
         </div>
 
@@ -67,7 +67,7 @@
           </div>
           <div class="detail-content">
             <span class="detail-label">Phone Number</span>
-            <span class="detail-value">{{ phone || '—' }}</span>
+            <span class="detail-value">{{ phone || 'Not set' }}</span>
           </div>
         </div>
 
@@ -77,7 +77,7 @@
           </div>
           <div class="detail-content">
             <span class="detail-label">Email Address</span>
-            <span class="detail-value">{{ email || '—' }}</span>
+            <span class="detail-value">{{ email || 'Not set' }}</span>
           </div>
         </div>
 

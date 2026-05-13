@@ -172,7 +172,7 @@ export class GuessTheSilhouettesPage implements ViewWillEnter, ViewWillLeave {
           '',
           `• You will see ${this.roundCount} photos shown as dark silhouettes.`,
           '• Pick the word that best matches each silhouette.',
-          '• No timer — take your time.',
+          '• No timer. Take your time.',
           '',
           'Take your time. There is no timer.',
         ].join('\n'),

@@ -107,7 +107,6 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   feedbackMessage = ''; // gamay nga text (dili ang main title sa result — naa sa HTML)
   private feedbackTimeoutId: number | null = null; // browser timer ID — auto-clear sa feedback; i-cancel on leave
   private recallStartedAtMs: number | null = null; // recall start — mao ni basehan sa "Total Time" (recall phase only)
-  private autoSubmitTimeoutId: number | null = null; // small debounce for auto-submit when selection is complete
 
   constructor(
     private router: Router, // page navigation
@@ -159,7 +158,6 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   private resetToReadyScreen() {
     this.clearTimers();
     this.recallStartedAtMs = null;
-    this.autoSubmitTimeoutId = null;
     this.phase = 'study';
     this.isBusy = false;
     this.feedbackMessage = '';
@@ -318,10 +316,6 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.phase = 'recall';
     // Start timer for recall phase only (mao ni gamiton sa Total Time)
     this.recallStartedAtMs = Date.now();
-    if (this.autoSubmitTimeoutId !== null) {
-      window.clearTimeout(this.autoSubmitTimeoutId);
-      this.autoSubmitTimeoutId = null;
-    }
     this.buildRecallDeck();
   }
 
@@ -363,19 +357,6 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     card.isSelected = !card.isSelected;
     // Keep a simple list of selected IDs so we can enforce limits easily
     this.selectedAnswers = this.recallCards.filter(c => c.isSelected).map(c => c.id);
-
-    // Auto-submit once the selection is complete (no need for a Submit button).
-    // Debounced so if the user immediately unselects, we cancel the submit.
-    if (this.autoSubmitTimeoutId !== null) {
-      window.clearTimeout(this.autoSubmitTimeoutId);
-      this.autoSubmitTimeoutId = null;
-    }
-    if (this.selectedAnswers.length === maxSelectable) {
-      this.autoSubmitTimeoutId = window.setTimeout(() => {
-        this.autoSubmitTimeoutId = null;
-        this.submitRecall();
-      }, 250);
-    }
   }
 
   submitRecall() {
@@ -529,10 +510,6 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     if (this.feedbackTimeoutId !== null) {
       window.clearTimeout(this.feedbackTimeoutId);
       this.feedbackTimeoutId = null;
-    }
-    if (this.autoSubmitTimeoutId !== null) {
-      window.clearTimeout(this.autoSubmitTimeoutId);
-      this.autoSubmitTimeoutId = null;
     }
   }
 }

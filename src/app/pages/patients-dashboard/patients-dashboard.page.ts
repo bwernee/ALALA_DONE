@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { Router } from '@angular/router';
 import { AlertController, LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
 import { PatientDashboardMenuPopoverComponent } from './patient-dashboard-menu-popover.component';
@@ -76,12 +76,15 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   /** Primary caregiver: can add/delete patients and send invitations. */
   isPrimaryCaregiver = true;
   isTrustedFamilyMember = false;
+  /** Patient accounts do not receive caregiver email/phone access invites as invitee. */
+  isPatientAccount = false;
   pendingTrustedInvites: TrustedPatientInvite[] = [];
 
   /** Join-code access requests pending caregiver action. */
   pendingFamilyAccessRequests: PatientFamilyAccessRequest[] = [];
   private pendingFamilyAccessUnsub?: Unsubscribe;
   private myFamilyAccessUnsub?: Unsubscribe;
+  private trustedInvitesUnsub?: Unsubscribe;
 
   /** Trusted family: join-code field + live list of own requests. */
   familyJoinCodeInput = '';
@@ -89,14 +92,25 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   myFamilyAccessRequests: PatientFamilyAccessRequest[] = [];
 
   notificationCenterOpen = false;
+  /** Multi-select rows in the notifications sheet (pending or history), then remove from Firestore. */
+  notificationSelectMode = false;
+  readonly selectedNotificationKeys = new Set<string>();
   notificationCenterTab: 'pending' | 'history' = 'pending';
   notificationHistoryRows: PatientFamilyAccessRequest[] = [];
+  /** Join-code requests this user submitted (pending + history); loaded for caregivers and trusted family. */
+  myJoinCodeRequestHistoryRows: PatientFamilyAccessRequest[] = [];
+  /** Past caregiver→trusted invites (accepted / declined) for History tab. */
+  trustedInviteHistoryRows: TrustedPatientInvite[] = [];
   isLoadingNotificationHistory = false;
 
   patientSearch = '';
   genderFilter: 'all' | 'Male' | 'Female' = 'all';
   showGenderFilters = false;
   private accountProfileListener?: () => void;
+  /** Filled when access-request docs lack `caregiverName` (older rows). */
+  private caregiverDisplayNameCache: Record<string, string> = {};
+  /** Profile photos for notification rows (uids without denormalized URLs on the doc). */
+  private notificationUserPhotoCache: Record<string, string> = {};
 
   constructor(
     private router: Router,
@@ -105,12 +119,15 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     private loadingCtrl: LoadingController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
-    private appToast: AppToastService
+    private appToast: AppToastService,
+    private cdr: ChangeDetectorRef
   ) {}
 
   async ngOnInit() {
+    await this.firebaseService.waitForAuthInit();
     await this.initAccountRoleAndInvites();
     this.accountProfileListener = () => {
+      this.notificationUserPhotoCache = {};
       void this.initAccountRoleAndInvites();
     };
     window.addEventListener('user-profile-updated', this.accountProfileListener);
@@ -122,11 +139,18 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   /** Refresh header name/photo after editing account profile (Firestore + cache). */
   async ionViewWillEnter(): Promise<void> {
     await this.initAccountRoleAndInvites();
+    if (!this.isPatientAccount) {
+      void this.refreshPendingInvites();
+    }
+    void this.refreshNotificationCenterHistory();
   }
 
   private async initAccountRoleAndInvites(): Promise<void> {
     try {
-      const uid = localStorage.getItem('userId');
+      const uid =
+        this.firebaseService.getCurrentUser()?.uid?.trim() ||
+        localStorage.getItem('userId')?.trim() ||
+        '';
       if (!uid) return;
       const profile = await this.firebaseService.getUserProfile(uid);
       const role = profile?.role;
@@ -135,15 +159,23 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
       this.accountPhotoUrl = profile?.photo || '';
       this.isTrustedFamilyMember = role === 'family_member';
       this.isPrimaryCaregiver = role !== 'patient' && role !== 'family_member';
-      if (this.isTrustedFamilyMember) {
+      this.isPatientAccount = role === 'patient';
+      /**
+       * Incoming caregiver invitations use Firebase Auth uid as `inviteeUserId`.
+       * Trusted family often uses role `family_member`, but many invitees are full caregiver accounts;
+       * they must still see invites (same subscription as family_member).
+       */
+      if (!this.isPatientAccount) {
         this.pendingTrustedInvites = await this.firebaseService.listPendingTrustedPatientInvites();
       } else {
         this.pendingTrustedInvites = [];
       }
+      void this.hydrateNotificationUserPhotos();
     } catch (e) {
       console.warn('initAccountRoleAndInvites:', e);
       this.isPrimaryCaregiver = true;
       this.isTrustedFamilyMember = false;
+      this.isPatientAccount = false;
     }
   }
 
@@ -155,6 +187,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     try {
       this.pendingFamilyAccessUnsub?.();
       this.myFamilyAccessUnsub?.();
+      this.trustedInvitesUnsub?.();
     } catch {
       /* ignore */
     }
@@ -162,13 +195,24 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
       this.pendingFamilyAccessUnsub = this.firebaseService.subscribePendingPatientFamilyAccessRequests((rows) => {
         this.pendingFamilyAccessRequests = rows;
+        void this.hydrateNotificationUserPhotos();
       });
     }
 
-    if (this.isTrustedFamilyMember) {
+    if (!this.isPatientAccount) {
+      this.trustedInvitesUnsub = this.firebaseService.subscribePendingTrustedPatientInvites((rows) => {
+        this.pendingTrustedInvites = rows;
+        void this.hydrateNotificationUserPhotos();
+        this.cdr.markForCheck();
+      });
+    }
+
+    if (!this.isPatientAccount) {
       this.myFamilyAccessUnsub = this.firebaseService.subscribeMyPatientFamilyAccessRequestsAsRequester(
         (rows) => {
           this.myFamilyAccessRequests = rows;
+          void this.hydrateCaregiverNamesForFamilyAccessRows(rows);
+          void this.hydrateNotificationUserPhotos();
         },
         (kind) => {
           void this.appToast.show(
@@ -184,20 +228,194 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   get notificationBadgeCount(): number {
-    if (this.isTrustedFamilyMember) {
-      return this.pendingTrustedInvites.length + this.myFamilyAccessRequests.filter((r) => r.status === 'pending').length;
+    let n = 0;
+    if (!this.isPatientAccount) {
+      n += this.pendingTrustedInvites.length;
+      n += this.myFamilyAccessRequests.filter((r) => r.status === 'pending').length;
     }
-    return this.pendingFamilyAccessRequests.length;
+    if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
+      n += this.pendingFamilyAccessRequests.length;
+    }
+    return n;
   }
 
   async openNotificationCenter(): Promise<void> {
     this.notificationCenterOpen = true;
     this.notificationCenterTab = 'pending';
+    this.exitNotificationSelectMode();
     await this.refreshNotificationCenterHistory();
   }
 
   closeNotificationCenter(): void {
     this.notificationCenterOpen = false;
+    this.exitNotificationSelectMode();
+  }
+
+  notificationKeyTrustedInvite(inv: TrustedPatientInvite): string {
+    return `ti:${inv.id}`;
+  }
+
+  notificationKeyFamilyAccess(req: PatientFamilyAccessRequest): string {
+    return `pfa:${req.id}`;
+  }
+
+  exitNotificationSelectMode(): void {
+    this.notificationSelectMode = false;
+    this.selectedNotificationKeys.clear();
+    this.cdr.markForCheck();
+  }
+
+  toggleNotificationSelectMode(): void {
+    if (this.isPatientAccount) return;
+    this.notificationSelectMode = !this.notificationSelectMode;
+    if (!this.notificationSelectMode) {
+      this.selectedNotificationKeys.clear();
+    }
+    this.cdr.markForCheck();
+  }
+
+  isNotificationKeySelected(key: string): boolean {
+    return this.selectedNotificationKeys.has(key);
+  }
+
+  toggleNotificationKeySelection(key: string, ev?: Event): void {
+    try {
+      ev?.stopPropagation?.();
+    } catch {
+      /* ignore */
+    }
+    if (!this.notificationSelectMode || !key) return;
+    if (this.selectedNotificationKeys.has(key)) this.selectedNotificationKeys.delete(key);
+    else this.selectedNotificationKeys.add(key);
+    this.cdr.markForCheck();
+  }
+
+  onNotificationCardActivate(key: string, ev: Event): void {
+    if (!this.notificationSelectMode || !key) return;
+    const t = ev.target as HTMLElement | null;
+    if (t?.closest?.('ion-button')) return;
+    if (t?.closest?.('ion-checkbox')) return;
+    this.toggleNotificationKeySelection(key, ev);
+  }
+
+  onNotificationRowClick(ev: Event, key: string): void {
+    if (this.notificationSelectMode) {
+      this.onNotificationCardActivate(key, ev);
+    }
+  }
+
+  onNotificationCheckboxChange(ev: CustomEvent, key: string): void {
+    try {
+      ev.stopPropagation?.();
+    } catch {
+      /* ignore */
+    }
+    const checked = !!(ev as CustomEvent<{ checked?: boolean }>).detail?.checked;
+    if (checked) this.selectedNotificationKeys.add(key);
+    else this.selectedNotificationKeys.delete(key);
+    this.cdr.markForCheck();
+  }
+
+  get selectedNotificationCount(): number {
+    return this.selectedNotificationKeys.size;
+  }
+
+  /** Keys shown on the History tab (deduped). */
+  selectableHistoryKeys(): string[] {
+    const keys: string[] = [];
+    if (this.isLoadingNotificationHistory || this.isPatientAccount) return keys;
+    for (const inv of this.trustedInviteHistoryRows) keys.push(this.notificationKeyTrustedInvite(inv));
+    if (this.isTrustedFamilyMember) {
+      for (const h of this.notificationHistoryFiltered) keys.push(this.notificationKeyFamilyAccess(h));
+    } else if (this.isPrimaryCaregiver) {
+      for (const h of this.myJoinCodeHistoryFiltered) keys.push(this.notificationKeyFamilyAccess(h));
+      for (const h of this.notificationHistoryFiltered) keys.push(this.notificationKeyFamilyAccess(h));
+    } else {
+      for (const h of this.notificationHistoryFiltered) keys.push(this.notificationKeyFamilyAccess(h));
+    }
+    return [...new Set(keys)];
+  }
+
+  collectSelectableKeysForCurrentTabFixed(): string[] {
+    const keys: string[] = [];
+    if (this.notificationCenterTab === 'pending') {
+      if (!this.isPatientAccount) {
+        for (const inv of this.pendingTrustedInvites) keys.push(this.notificationKeyTrustedInvite(inv));
+      }
+      if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
+        for (const req of this.pendingFamilyAccessRequests) keys.push(this.notificationKeyFamilyAccess(req));
+      }
+      if (!this.isPatientAccount) {
+        for (const req of this.myPendingJoinCodeRequestsAsRequester) keys.push(this.notificationKeyFamilyAccess(req));
+      }
+      return keys;
+    }
+    return this.selectableHistoryKeys();
+  }
+
+  selectAllNotificationsInTab(): void {
+    const keys = this.collectSelectableKeysForCurrentTabFixed();
+    this.selectedNotificationKeys.clear();
+    for (const k of keys) this.selectedNotificationKeys.add(k);
+    this.cdr.markForCheck();
+  }
+
+  /** For template: total rows user can select on the active tab. */
+  get notificationSelectableTotal(): number {
+    return this.collectSelectableKeysForCurrentTabFixed().length;
+  }
+
+  /** For template: Select all is disabled when nothing left to add. */
+  get notificationSelectAllDisabled(): boolean {
+    const total = this.notificationSelectableTotal;
+    return total === 0 || this.selectedNotificationKeys.size >= total;
+  }
+
+  async deleteSelectedNotifications(): Promise<void> {
+    if (!this.notificationSelectMode || this.selectedNotificationKeys.size === 0) return;
+    const n = this.selectedNotificationKeys.size;
+    const ok = await this.confirmService.confirm({
+      title: 'Remove selected?',
+      message:
+        n === 1
+          ? 'This will remove the selected item from your notifications.'
+          : `This will remove ${n} items from your notifications.`,
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    const loading = await this.loadingCtrl.create({ message: 'Removing…' });
+    await loading.present();
+    let okCount = 0;
+    let failCount = 0;
+    const keys = [...this.selectedNotificationKeys];
+    for (const k of keys) {
+      try {
+        if (k.startsWith('ti:')) {
+          await this.firebaseService.deleteTrustedPatientInviteIfPermitted(k.slice(3));
+        } else if (k.startsWith('pfa:')) {
+          await this.firebaseService.deletePatientFamilyAccessRequestIfPermitted(k.slice(4));
+        }
+        okCount++;
+      } catch {
+        failCount++;
+      }
+    }
+    try {
+      await loading.dismiss();
+    } catch {
+      /* ignore */
+    }
+    this.selectedNotificationKeys.clear();
+    this.notificationSelectMode = false;
+    await this.refreshPendingInvites();
+    await this.refreshNotificationCenterHistory();
+    void this.appToast.show(
+      failCount ? `Removed ${okCount}. ${failCount} could not be removed.` : `Removed ${okCount} item(s).`,
+      { color: failCount ? 'warning' : 'success' }
+    );
+    this.cdr.markForCheck();
   }
 
   async onNotificationCenterSegmentChange(ev: Event): Promise<void> {
@@ -205,25 +423,178 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     const v = String(detail?.value || '');
     if (v !== 'pending' && v !== 'history') return;
     this.notificationCenterTab = v;
+    this.selectedNotificationKeys.clear();
     if (this.notificationCenterTab === 'history') {
       await this.refreshNotificationCenterHistory();
     }
+    this.cdr.markForCheck();
   }
 
   async refreshNotificationCenterHistory(): Promise<void> {
     this.isLoadingNotificationHistory = true;
     try {
+      if (!this.isPatientAccount) {
+        this.myJoinCodeRequestHistoryRows = await this.firebaseService.listMyPatientFamilyAccessRequestsAsRequester(50);
+        await this.hydrateCaregiverNamesForFamilyAccessRows(this.myJoinCodeRequestHistoryRows);
+      } else {
+        this.myJoinCodeRequestHistoryRows = [];
+      }
+
       if (this.isTrustedFamilyMember) {
-        this.notificationHistoryRows = await this.firebaseService.listMyPatientFamilyAccessRequestsAsRequester(50);
+        this.notificationHistoryRows = this.myJoinCodeRequestHistoryRows;
+        this.trustedInviteHistoryRows = await this.firebaseService.listMyTrustedPatientInvitesHistory(50);
       } else {
         this.notificationHistoryRows = await this.firebaseService.listPatientFamilyAccessRequestHistoryForCaregiver(50);
+        this.trustedInviteHistoryRows = this.isPatientAccount
+          ? []
+          : await this.firebaseService.listMyTrustedPatientInvitesHistory(50);
       }
     } catch (e) {
       console.warn('refreshNotificationCenterHistory:', e);
       this.notificationHistoryRows = [];
+      this.trustedInviteHistoryRows = [];
+      this.myJoinCodeRequestHistoryRows = [];
     } finally {
       this.isLoadingNotificationHistory = false;
+      void this.hydrateNotificationUserPhotos();
+      this.cdr.markForCheck();
     }
+  }
+
+  /** Caregiver display name for join-code requests (pending + history). */
+  caregiverLabelForFamilyAccess(req: PatientFamilyAccessRequest): string {
+    const fromDoc = (req.caregiverName || '').trim();
+    if (fromDoc) return fromDoc;
+    const id = (req.caregiverId || '').trim();
+    if (!id) return '';
+    return (this.caregiverDisplayNameCache[id] || '').trim();
+  }
+
+  private async hydrateCaregiverNamesForFamilyAccessRows(rows: PatientFamilyAccessRequest[] | undefined): Promise<void> {
+    if (!rows?.length) return;
+    const ids = new Set<string>();
+    for (const r of rows) {
+      const id = (r.caregiverId || '').trim();
+      if (!id || (r.caregiverName || '').trim()) continue;
+      if (this.caregiverDisplayNameCache[id]) continue;
+      ids.add(id);
+    }
+    for (const id of ids) {
+      try {
+        const p = await this.firebaseService.getUserProfile(id);
+        const label = String(
+          (p as { caregiverInfo?: { name?: string } } | null)?.caregiverInfo?.name || p?.name || p?.firstName || ''
+        ).trim();
+        this.caregiverDisplayNameCache[id] = label || id;
+      } catch {
+        this.caregiverDisplayNameCache[id] = id;
+      }
+    }
+    this.cdr.markForCheck();
+  }
+
+  trustedInviteCaregiverPhoto(inv: TrustedPatientInvite): string {
+    const fromDoc = (inv.caregiverPhotoUrl || '').trim();
+    if (fromDoc) return fromDoc;
+    const id = (inv.caregiverId || '').trim();
+    return id ? (this.notificationUserPhotoCache[id] || '').trim() : '';
+  }
+
+  familyAccessRequesterPhoto(req: PatientFamilyAccessRequest): string {
+    const fromDoc = (req.requesterPhotoUrl || '').trim();
+    if (fromDoc) return fromDoc;
+    const id = (req.requesterUserId || '').trim();
+    return id ? (this.notificationUserPhotoCache[id] || '').trim() : '';
+  }
+
+  familyAccessCaregiverPhoto(req: PatientFamilyAccessRequest): string {
+    const fromDoc = (req.caregiverPhotoUrl || '').trim();
+    if (fromDoc) return fromDoc;
+    const id = (req.caregiverId || '').trim();
+    return id ? (this.notificationUserPhotoCache[id] || '').trim() : '';
+  }
+
+  private collectNotificationPhotoUserIdsNeedingFetch(): string[] {
+    const need = new Set<string>();
+    const want = (uid?: string, denormUrl?: string) => {
+      const id = (uid || '').trim();
+      if (!id) return;
+      if ((denormUrl || '').trim()) return;
+      if (id in this.notificationUserPhotoCache) return;
+      need.add(id);
+    };
+    for (const inv of this.pendingTrustedInvites) want(inv.caregiverId, inv.caregiverPhotoUrl);
+    for (const inv of this.trustedInviteHistoryRows) want(inv.caregiverId, inv.caregiverPhotoUrl);
+    for (const req of this.pendingFamilyAccessRequests) {
+      want(req.requesterUserId, req.requesterPhotoUrl);
+      want(req.caregiverId, req.caregiverPhotoUrl);
+    }
+    for (const req of this.myFamilyAccessRequests) {
+      want(req.requesterUserId, req.requesterPhotoUrl);
+      want(req.caregiverId, req.caregiverPhotoUrl);
+    }
+    for (const req of this.notificationHistoryRows) {
+      want(req.requesterUserId, req.requesterPhotoUrl);
+      want(req.caregiverId, req.caregiverPhotoUrl);
+    }
+    for (const req of this.myJoinCodeRequestHistoryRows) {
+      want(req.requesterUserId, req.requesterPhotoUrl);
+      want(req.caregiverId, req.caregiverPhotoUrl);
+    }
+    return [...need];
+  }
+
+  private async hydrateNotificationUserPhotos(): Promise<void> {
+    const ids = this.collectNotificationPhotoUserIdsNeedingFetch();
+    if (!ids.length) return;
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const p = await this.firebaseService.getUserProfile(id);
+          const ph = (p?.photo || '').trim();
+          this.notificationUserPhotoCache[id] = ph;
+        } catch {
+          this.notificationUserPhotoCache[id] = '';
+        }
+      })
+    );
+    this.cdr.markForCheck();
+  }
+
+  get notificationHistoryTabEmpty(): boolean {
+    if (this.isTrustedFamilyMember) {
+      return (
+        this.notificationHistoryFiltered.length === 0 && (this.trustedInviteHistoryRows || []).length === 0
+      );
+    }
+    if (!this.isPatientAccount) {
+      return (
+        this.notificationHistoryFiltered.length === 0 &&
+        (this.trustedInviteHistoryRows || []).length === 0 &&
+        this.myJoinCodeHistoryFiltered.length === 0
+      );
+    }
+    return this.notificationHistoryFiltered.length === 0;
+  }
+
+  get myJoinCodeHistoryFiltered(): PatientFamilyAccessRequest[] {
+    return (this.myJoinCodeRequestHistoryRows || []).filter((r) => r.status === 'approved' || r.status === 'rejected');
+  }
+
+  /** True when the Pending tab has nothing to show (invites + join-code rows for this role). */
+  get notificationPendingTabEmpty(): boolean {
+    if (!this.isPatientAccount && this.pendingTrustedInvites.length > 0) return false;
+    if (!this.isPatientAccount && this.myFamilyAccessRequests.some((r) => r.status === 'pending')) {
+      return false;
+    }
+    if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember && this.pendingFamilyAccessRequests.length > 0) {
+      return false;
+    }
+    return true;
+  }
+
+  get myPendingJoinCodeRequestsAsRequester(): PatientFamilyAccessRequest[] {
+    return this.myFamilyAccessRequests.filter((r) => r.status === 'pending');
   }
 
   get notificationPendingRows(): PatientFamilyAccessRequest[] {
@@ -240,11 +611,11 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   familyAccessRequestMessage(r: PatientFamilyAccessRequest): string {
     const who = (r.requesterName || 'Someone').trim();
     const patient = (r.patientName || 'this patient').trim();
-    return `${who} has requested to be a trusted family member for patient ${patient}.`;
+    return `${who} has requested shared access to patient ${patient}.`;
   }
 
   async submitFamilyJoinCodeRequest(): Promise<void> {
-    if (!this.isTrustedFamilyMember) return;
+    if (this.isPatientAccount) return;
     const raw = (this.familyJoinCodeInput || '').trim();
     this.isSubmittingJoinCode = true;
     try {
@@ -279,7 +650,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   async rejectFamilyAccessRequest(req: PatientFamilyAccessRequest): Promise<void> {
     const ok = await this.confirmService.confirm({
       title: 'Decline request?',
-      message: 'This trusted family member will not get access.',
+      message: 'This person will not get access to your patient’s data.',
       confirmText: 'Decline',
       cancelText: 'Cancel',
       tone: 'danger'
@@ -299,9 +670,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async refreshPendingInvites(): Promise<void> {
-    if (!this.isTrustedFamilyMember) return;
+    if (this.isPatientAccount) return;
     try {
       this.pendingTrustedInvites = await this.firebaseService.listPendingTrustedPatientInvites();
+      void this.hydrateNotificationUserPhotos();
     } catch {
       /* ignore */
     }
@@ -321,6 +693,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     try {
       await this.firebaseService.acceptTrustedPatientInvite(inv.id);
       await this.refreshPendingInvites();
+      await this.refreshNotificationCenterHistory();
       await this.loadPatients();
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t accept');
@@ -343,6 +716,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     try {
       await this.firebaseService.declineTrustedPatientInvite(inv.id);
       await this.refreshPendingInvites();
+      await this.refreshNotificationCenterHistory();
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t update');
     } finally {
@@ -385,18 +759,35 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   private async sendTrustedInvite(patient: Patient, contact: string): Promise<void> {
+    // Let the invite alert finish dismissing before stacking another overlay (avoids stuck loading).
+    await new Promise<void>((resolve) => setTimeout(resolve, 200));
     const loading = await this.loadingCtrl.create({ message: 'Sending…' });
-    await loading.present();
     try {
+      await loading.present();
       await this.firebaseService.sendTrustedPatientAccessInvite(patient.id, contact);
-      await this.confirmService.notify(
-        'They will see a request on their My Patients screen.',
-        'Invitation sent'
-      );
     } catch (e: any) {
+      await this.dismissInviteLoadingOverlay(loading);
       await this.confirmService.notify(e?.message || 'Please try again.', 'Couldn’t invite');
-    } finally {
+      return;
+    }
+    await this.dismissInviteLoadingOverlay(loading);
+    await this.confirmService.notify(
+      'They will see a request on their My Patients screen.',
+      'Invitation sent'
+    );
+  }
+
+  private async dismissInviteLoadingOverlay(loading: HTMLIonLoadingElement): Promise<void> {
+    try {
       await loading.dismiss();
+    } catch {
+      /* overlay may already be gone */
+    }
+    try {
+      const top = await this.loadingCtrl.getTop();
+      if (top) await top.dismiss();
+    } catch {
+      /* ignore */
     }
   }
 
@@ -415,6 +806,9 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     } catch {}
     try {
       this.myFamilyAccessUnsub?.();
+    } catch {}
+    try {
+      this.trustedInvitesUnsub?.();
     } catch {}
   }
 
@@ -514,15 +908,22 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     this.selectPatient(patient);
   }
 
+  /** True when this patient lives under another caregiver’s account (shared access / grantee view). */
+  private viewerIsGranteeOnPatient(patient: Patient): boolean {
+    const uid = this.firebaseService.getCurrentUser()?.uid?.trim() || '';
+    const owner = (patient.ownerCaregiverId || '').trim();
+    return !!uid && !!owner && owner !== uid;
+  }
+
   async openPatientRowMenu(patient: Patient, ev: Event): Promise<void> {
     ev.stopPropagation();
     const pop = await this.popoverCtrl.create({
       component: PatientDashboardMenuPopoverComponent,
       componentProps: {
         variant: 'row',
-        showInviteTrustedMember: this.isPrimaryCaregiver,
-        showDeletePatient: this.isPrimaryCaregiver,
-        showRemoveTrustedAccess: this.isTrustedFamilyMember
+        showInviteTrustedMember: this.isPrimaryCaregiver && !this.viewerIsGranteeOnPatient(patient),
+        showDeletePatient: this.isPrimaryCaregiver && !this.viewerIsGranteeOnPatient(patient),
+        showRemoveTrustedAccess: this.viewerIsGranteeOnPatient(patient)
       },
       event: ev,
       showBackdrop: true,
@@ -744,7 +1145,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async confirmAndRemoveTrustedAccess(patient: Patient): Promise<void> {
-    if (!patient?.id || !this.isTrustedFamilyMember) return;
+    if (!patient?.id || !this.viewerIsGranteeOnPatient(patient)) return;
     const owner =
       (patient.ownerCaregiverId && patient.ownerCaregiverId.trim()) ||
       localStorage.getItem(PATIENT_OWNER_CAREGIVER_LS_KEY) ||

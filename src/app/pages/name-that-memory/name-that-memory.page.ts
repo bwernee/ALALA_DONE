@@ -397,7 +397,7 @@ export class NameThatMemoryPage implements OnInit, OnDestroy {
         '',
         '• Look at the photo.',
         '• Tap the correct name.',
-        '• No timer — take your time.',
+        '• No timer. Take your time.',
       ].join('\n'),
       confirmText: 'Start',
       cancelText: 'Back',

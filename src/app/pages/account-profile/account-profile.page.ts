@@ -69,7 +69,7 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
   }
 
   get subtitle(): string {
-    return this.role === 'family_member' ? 'Trusted family profile' : 'Caregiver profile';
+    return this.role === 'family_member' ? 'Here as family' : 'Here to care';
   }
 
   /** Same card titles as the Caregiver Information block on Profile. */
@@ -78,7 +78,7 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
   }
 
   get caregiverCardSubheading(): string {
-    return this.role === 'family_member' ? 'Your account details' : 'Primary caregiver details';
+    return 'Your details';
   }
 
   goBack(): void {

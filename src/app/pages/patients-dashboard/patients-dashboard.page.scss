@@ -368,13 +368,20 @@ ion-content.patients-dashboard-page {
       --color: var(--app-primary);
       --background: transparent;
       --background-hover: rgba(var(--app-primary-rgb), 0.1);
-      --padding-start: 8px;
-      --padding-end: 8px;
-      width: auto;
-      height: 44px;
-      min-width: 44px;
+      --padding-start: 0 !important;
+      --padding-end: 0 !important;
+      --padding-top: 0 !important;
+      --padding-bottom: 0 !important;
+      --border-radius: 50% !important;
+      width: 44px !important;
+      height: 44px !important;
+      min-width: 44px !important;
+      max-width: 44px !important;
+      min-height: 44px !important;
+      max-height: 44px !important;
       flex-shrink: 0;
       margin: 0;
+      aspect-ratio: 1 / 1;
 
       ion-icon {
         font-size: 28px;
@@ -1069,10 +1076,13 @@ $dash-icon: #5c5c5c;
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
   z-index: 900;
-  width: 64px;
-  min-width: 64px;
-  height: 52px;
-  border-radius: 999px;
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+  height: 56px;
+  min-height: 56px;
+  max-height: 56px;
+  border-radius: 50%;
   border: none;
   display: flex;
   align-items: center;
@@ -1224,6 +1234,53 @@ $dash-icon: #5c5c5c;
   color: #64748b;
 }
 
+.notification-account-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.notification-account-row__avatar {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(var(--app-primary-rgb), 0.1);
+  border: 1.5px solid rgba(var(--app-primary-rgb), 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  ion-icon {
+    font-size: 22px;
+    color: var(--app-primary);
+  }
+}
+
+.notification-account-row__avatar--placeholder {
+  background: rgba(var(--app-primary-rgb), 0.12);
+}
+
+.caregiver-code-request-card .notification-account-row .caregiver-code-request-card__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.pending-invite-card .notification-account-row .pending-invite-card__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
 .caregiver-code-request-card {
   padding: 12px 0;
   border-top: 1px solid rgba(30, 41, 59, 0.08);
@@ -1253,21 +1310,26 @@ $dash-icon: #5c5c5c;
 }
 
 .notification-modal-section {
-  margin-top: 16px;
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
 .notification-modal-hint {
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--app-primary);
+  font-weight: 500;
   margin: 0 0 12px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .notification-modal-empty {
   text-align: center;
-  color: #94a3b8;
-  padding: 24px 8px;
+  color: #6b7280;
+  padding: 28px 12px;
   font-size: 0.9rem;
+  font-weight: 500;
 }
 
 .notification-modal-loading {
@@ -1276,16 +1338,70 @@ $dash-icon: #5c5c5c;
   padding: 24px;
 }
 
-.notification-modal-card {
-  padding: 14px;
-  margin-bottom: 10px;
+/* Profile-style rows inside notification modal only */
+.patients-notification-modal__body .notification-modal-card {
+  padding: 12px;
+  margin-bottom: 12px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(30, 41, 59, 0.08);
+  background: rgba(var(--app-primary-rgb), 0.06);
+  border: 1px solid rgba(var(--app-primary-rgb), 0.14);
+  box-shadow: none;
+}
+
+.patients-notification-modal__body .notification-modal-card:last-child {
+  margin-bottom: 0;
 }
 
 .notification-modal-card--compact {
-  padding: 10px 14px;
+  padding: 10px 12px;
+}
+
+.notification-modal-card__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.notification-modal-card__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-modal-card__avatar {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(var(--app-primary-rgb), 0.1);
+  border: 1.5px solid rgba(var(--app-primary-rgb), 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  ion-icon {
+    font-size: 22px;
+    color: var(--app-primary);
+  }
+}
+
+.notification-modal-card__avatar--sm {
+  width: 40px;
+  height: 40px;
+
+  ion-icon {
+    font-size: 20px;
+  }
+}
+
+.notification-modal-card__avatar--placeholder {
+  background: rgba(var(--app-primary-rgb), 0.12);
 }
 
 .notification-modal-card__text {
@@ -1293,6 +1409,26 @@ $dash-icon: #5c5c5c;
   font-size: 0.9rem;
   line-height: 1.45;
   color: var(--app-text);
+}
+
+.notification-modal-card__sub {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+.notification-modal-subheading {
+  margin: 16px 0 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--app-text);
+}
+
+.notification-modal-subheading:first-child {
+  margin-top: 4px;
 }
 
 .notification-modal-card__meta {
@@ -1324,4 +1460,313 @@ $dash-icon: #5c5c5c;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.notification-modal-card--selected {
+  border-color: rgba(var(--app-primary-rgb), 0.45) !important;
+  background: rgba(var(--app-primary-rgb), 0.1) !important;
+  box-shadow: 0 0 0 2px rgba(var(--app-primary-rgb), 0.12);
+}
+
+.notification-modal-card__pick {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+
+  ion-checkbox {
+    --size: 22px;
+  }
+}
+
+.notification-selection-bar {
+  margin: 0 0 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(var(--app-primary-rgb), 0.12);
+  box-shadow: 0 2px 12px rgba(var(--app-primary-rgb), 0.08);
+}
+
+.notification-selection-bar__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  &--actions {
+    margin-top: 10px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+.notification-selection-bar__text-btn {
+  border: 0;
+  background: transparent;
+  padding: 6px 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-primary);
+  cursor: pointer;
+}
+
+.notification-selection-bar__count {
+  font-size: 13px;
+  font-weight: 600;
+  color: #5b4d6a;
+}
+
+.notification-selection-bar__pill {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  background: rgba(var(--app-primary-rgb), 0.12);
+  color: var(--app-primary);
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &--danger {
+    background: rgba(185, 28, 28, 0.12);
+    color: #b91c1c;
+  }
+}
+
+:host ::ng-deep .notification-action-round {
+  --border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  margin: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+
+  &::part(native) {
+    border-radius: 50%;
+  }
+}
+
+:host ::ng-deep .notification-action-round--accept {
+  --background: var(--app-primary);
+  --color: #fff;
+}
+
+/* Notifications modal — Patient Profile page look (header card + cute-card + soft rows) */
+:host ::ng-deep ion-modal.patients-notification-modal {
+  --width: min(92vw, 560px);
+  --height: min(88vh, 860px);
+  --border-radius: 20px;
+  --box-shadow: 0 16px 48px rgba(30, 18, 42, 0.14);
+}
+
+:host ::ng-deep ion-modal.patients-notification-modal::part(backdrop) {
+  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.28)) !important;
+}
+
+:host ::ng-deep ion-modal.patients-notification-modal::part(content) {
+  overflow: hidden;
+}
+
+:host ::ng-deep ion-content.patients-notification-modal__body.lavender-content {
+  --ion-background-color: var(--app-bg-1);
+  --background: var(--app-bg-gradient);
+  background: var(--app-bg-gradient);
+  --overflow: scroll !important;
+  --padding-top: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+  --padding-bottom: 0;
+  font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
+:host ::ng-deep ion-content.patients-notification-modal__body.lavender-content::part(background) {
+  background: var(--app-bg-gradient) !important;
+}
+
+:host ::ng-deep ion-content.patients-notification-modal__body.lavender-content::part(scroll) {
+  -webkit-overflow-scrolling: touch !important;
+}
+
+.patients-notification-modal__lavender-container {
+  padding: 12px;
+  padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+  background: transparent;
+
+  ion-buttons {
+    margin: 0;
+  }
+
+  .patients-notification-modal__header-aside {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .patients-notification-modal__menu-btn {
+    --color: var(--app-primary);
+    --background: transparent;
+    --padding-start: 0;
+    --padding-end: 0;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    margin: 0;
+
+    ion-icon {
+      font-size: 22px;
+      color: var(--app-primary);
+    }
+  }
+}
+
+/* Match profile `.cute-card` + `.card-header` (scoped to this modal sheet only) */
+.patients-notification-modal__sheet.cute-card {
+  background: #ffffff;
+  border-radius: 20px;
+  box-shadow: none;
+  overflow: hidden;
+  border: 1.5px solid rgba(var(--app-primary-rgb), 0.22);
+  position: relative;
+}
+
+.patients-notification-modal__sheet .card-header {
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid rgba(var(--app-primary-rgb), 0.1);
+}
+
+.patients-notification-modal__sheet .card-header .header-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.patients-notification-modal__sheet .card-header .header-icon {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid rgba(var(--app-primary-rgb), 0.32);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  ion-icon {
+    color: var(--app-primary);
+    font-size: 17px;
+  }
+}
+
+.patients-notification-modal__sheet .card-header .header-text {
+  flex: 1;
+  min-width: 0;
+
+  h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--app-text);
+    margin: 0 0 4px;
+    letter-spacing: 0.3px;
+  }
+
+  p {
+    font-size: 0.85rem;
+    color: var(--app-primary);
+    margin: 0;
+    font-weight: 500;
+  }
+}
+
+.patients-notification-modal__sheet-body.patient-details {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Statistics / Progress period pill — same as `progress-screen .period-selector` (modal is not inside progress-screen) */
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period {
+  padding: 0 0 2px;
+  margin: 0 0 8px;
+  position: relative;
+  z-index: 4;
+}
+
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment {
+  --background: #ffffff;
+  border: 2px solid rgba(var(--app-primary-rgb), 0.1);
+  border-radius: 20px;
+  box-shadow: 0 8px 32px rgba(var(--app-primary-rgb), 0.15);
+  padding: 4px;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button {
+  --color: #6b7280;
+  --color-checked: #ffffff;
+  --background-checked: transparent;
+  --border-radius: 999px;
+  --indicator-color: transparent;
+  --indicator-box-shadow: none;
+  font-family: 'Poppins', sans-serif;
+  font-weight: 600;
+  font-size: 12px;
+  transition: all 0.3s ease;
+  margin: 0;
+  min-height: 44px;
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.segment-button-checked,
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.ion-selected {
+  background: linear-gradient(135deg, var(--app-primary), var(--app-primary));
+  color: #ffffff !important;
+  transform: scale(1.02);
+  box-shadow: 0 4px 16px rgba(var(--app-primary-rgb), 0.3);
+}
+
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.segment-button-checked ion-label,
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.ion-selected ion-label {
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.segment-button-checked,
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.segment-button-checked *,
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.ion-selected,
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button.ion-selected * {
+  color: #ffffff !important;
+}
+
+:host ::ng-deep .patients-notification-modal__body .period-selector.patients-notification-modal__period ion-segment-button ion-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: #6b7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }

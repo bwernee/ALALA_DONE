@@ -43,12 +43,21 @@ interface UnifiedCard {
   label: string;
   image: string;
   category: Category;
+  /** Present when `category === 'custom-category'` (Firebase). */
+  categoryId?: string;
   categoryName?: string;
   createdAt?: number;
   
   origin: { kind: 'builtin'; key: 'peopleCards' | 'placesCards' | 'objectsCards' }
         | { kind: 'custom'; customId: string }
         | { kind: 'firebase'; id: string };
+}
+
+/** Horizontal “album” chip (All + People / Places / … + custom flashcard albums). */
+interface PhotoAlbumChip {
+  id: string;
+  title: string;
+  count: number;
 }
 
 const CATEGORIES_KEY = 'alala_custom_categories_v1';
@@ -66,6 +75,12 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
   cards: UnifiedCard[] = [];
   idx = -1;
+
+  /** Album / category filter (phone-gallery style). */
+  selectedAlbumId = 'all';
+  photoAlbums: PhotoAlbumChip[] = [{ id: 'all', title: 'All', count: 0 }];
+  /** Snapshot for detail swipe navigation within the current album grid. */
+  detailContextCards: UnifiedCard[] = [];
 
   
   showDetailModal = false;
@@ -151,6 +166,54 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   get hasCard(): boolean { return this.idx >= 0 && this.idx < this.cards.length; }
   get currentCard(): UnifiedCard | null { return this.hasCard ? this.cards[this.idx] : null; }
 
+  /** Cards shown in the grid for the selected album (All = every photo). */
+  get galleryCards(): UnifiedCard[] {
+    if (this.selectedAlbumId === 'all') return this.cards;
+    if (this.selectedAlbumId.startsWith('custom:')) {
+      const cid = this.selectedAlbumId.slice('custom:'.length);
+      return this.cards.filter(c => c.category === 'custom-category' && c.categoryId === cid);
+    }
+    return this.cards.filter(c => c.category === this.selectedAlbumId);
+  }
+
+  selectPhotoAlbum(id: string): void {
+    if (this.selectedAlbumId === id) return;
+    this.selectedAlbumId = id;
+    if (this.showDetailModal) this.closeDetailView();
+    this.selectedCards.clear();
+    this.cdr.detectChanges();
+  }
+
+  private rebuildPhotoAlbums(): void {
+    const out: PhotoAlbumChip[] = [{ id: 'all', title: 'All', count: this.cards.length }];
+    const builtin: Array<{ id: string; title: string }> = [
+      { id: 'people', title: 'People' },
+      { id: 'places', title: 'Places' },
+      { id: 'objects', title: 'Objects' },
+      { id: 'photo-memories', title: 'Photo memories' },
+    ];
+    for (const b of builtin) {
+      const count = this.cards.filter(c => c.category === b.id).length;
+      if (count > 0) out.push({ id: b.id, title: b.title, count });
+    }
+    const customMap = new Map<string, string>();
+    for (const c of this.cards) {
+      if (c.category === 'custom-category' && c.categoryId) {
+        const label = (c.categoryName || 'Custom').trim() || 'Custom';
+        customMap.set(c.categoryId, label);
+      }
+    }
+    const sortedCustom = [...customMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    for (const [cid, title] of sortedCustom) {
+      const count = this.cards.filter(x => x.category === 'custom-category' && x.categoryId === cid).length;
+      if (count > 0) out.push({ id: `custom:${cid}`, title, count });
+    }
+    this.photoAlbums = out;
+    if (!out.some(a => a.id === this.selectedAlbumId)) {
+      this.selectedAlbumId = 'all';
+    }
+  }
+
   imgSrc(card: UnifiedCard | null): string {
     return card?.image || '';
   }
@@ -194,14 +257,17 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
           label: c.label,
           image: c.image,
           category: c.category as Category,
+          categoryId: (c as any).categoryId,
           categoryName: categoryName,
           createdAt: c.createdAt,
           origin: { kind: 'firebase', id: c.id }
         };
       });
+      this.rebuildPhotoAlbums();
     } catch (error) {
       console.error('Failed to load photo memories from Firebase:', error);
       this.cards = [];
+      this.rebuildPhotoAlbums();
     } finally {
       this.isLoading = false;
     }
@@ -453,8 +519,10 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
   
   openDetailView(card: UnifiedCard, index: number) {
-    this.selectedCard = card;
-    this.selectedIndex = index;
+    this.detailContextCards = [...this.galleryCards];
+    const i = this.detailContextCards.findIndex(c => c.id === card.id);
+    this.selectedIndex = i >= 0 ? i : index;
+    this.selectedCard = this.detailContextCards[this.selectedIndex] ?? card;
     this.showDetailModal = true;
   }
 
@@ -462,19 +530,20 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     this.showDetailModal = false;
     this.selectedCard = null;
     this.selectedIndex = -1;
+    this.detailContextCards = [];
   }
 
   nextImage() {
-    if (this.selectedIndex < this.cards.length - 1) {
+    if (this.selectedIndex < this.detailContextCards.length - 1) {
       this.selectedIndex++;
-      this.selectedCard = this.cards[this.selectedIndex];
+      this.selectedCard = this.detailContextCards[this.selectedIndex];
     }
   }
 
   prevImage() {
     if (this.selectedIndex > 0) {
       this.selectedIndex--;
-      this.selectedCard = this.cards[this.selectedIndex];
+      this.selectedCard = this.detailContextCards[this.selectedIndex];
     }
   }
 
@@ -554,7 +623,7 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
   selectAllCards() {
     this.selectedCards.clear();
-    this.cards.forEach(card => this.selectedCards.add(card.id));
+    this.galleryCards.forEach(card => this.selectedCards.add(card.id));
     
   }
 
@@ -571,12 +640,17 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     if (card.origin.kind === 'custom') {
       return card.origin.customId;
     }
-    return card.category;
+    if (card.category === 'custom-category' && card.categoryId) {
+      return card.categoryId;
+    }
+    return card.category as string;
   }
 
   private loadCustomCategories() {
     try {
-      const stored = localStorage.getItem(CATEGORIES_KEY);
+      const user = this.firebaseService.getCurrentUser();
+      const userSpecificKey = user ? `${CATEGORIES_KEY}_${user.uid}` : CATEGORIES_KEY;
+      const stored = localStorage.getItem(userSpecificKey);
       this.customCategories = stored ? JSON.parse(stored) : [];
     } catch {
       this.customCategories = [];
@@ -659,6 +733,7 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
       }
 
       this.cdr.detectChanges();
+      this.rebuildPhotoAlbums();
       await this.toast('Memory updated successfully', 'success');
       this.closeEditModal();
     } catch (err) {
@@ -722,6 +797,8 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
       
       this.cards = this.cards.filter(card => !cardsToDeleteIds.includes(card.id));
       const afterCount = this.cards.length;
+
+      this.rebuildPhotoAlbums();
       
       
       

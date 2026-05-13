@@ -1078,15 +1078,18 @@ ion-button::part(native) {
 
 ion-fab-button {
   --box-shadow: none !important;
-  --border-radius: 999px !important;
+  --border-radius: 50% !important;
   --border-width: 0 !important;
   width: 56px !important;
-  height: 48px !important;
+  height: 56px !important;
+  min-width: 56px !important;
+  min-height: 56px !important;
 }
 
 ion-fab-button::part(native) {
   box-shadow: none !important;
-  border-radius: 999px !important;
+  border-radius: 50% !important;
+  aspect-ratio: 1 / 1;
 }
 
 ion-button[size='small'] {
@@ -1192,6 +1195,7 @@ ion-button.add-category-btn {
   border-radius: 50% !important;
   overflow: hidden;
   box-sizing: border-box;
+  aspect-ratio: 1 / 1;
 }
 
 ion-button.add-btn::part(native),
@@ -1199,6 +1203,10 @@ ion-button.add-category-btn::part(native) {
   border-radius: 50% !important;
   box-sizing: border-box !important;
   box-shadow: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  aspect-ratio: 1 / 1 !important;
 }
 
 ion-button.add-btn ion-icon,

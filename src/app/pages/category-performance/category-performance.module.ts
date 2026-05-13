@@ -5,12 +5,14 @@ import { IonicModule } from '@ionic/angular';
 
 import { CategoryPerformancePageRoutingModule } from './category-performance-routing.module';
 import { CategoryPerformancePage } from './category-performance.page';
+import { SharedModule } from '../../shared/shared.module';
 
 @NgModule({
   imports: [
     CommonModule,
     FormsModule,
     IonicModule,
+    SharedModule,
     CategoryPerformancePageRoutingModule
   ],
   declarations: [CategoryPerformancePage]

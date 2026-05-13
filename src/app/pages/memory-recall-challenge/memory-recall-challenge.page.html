@@ -11,7 +11,7 @@
       <div gh-center>
         <div class="app-header__body">
           <h1 class="app-header__title">Memory Recall Challenge</h1>
-          <p class="app-header__subtitle">Calm memory practice, no pressure</p>
+          <p class="app-header__subtitle">Easy practice, your own pace</p>
         </div>
       </div>
     </app-global-header>
@@ -31,7 +31,7 @@
       </div>
     </div>
 
-    <!-- DISTRACTION — color match (calm, large targets) -->
+    <!-- DISTRACTION: color match (calm, large targets) -->
     <div *ngIf="phase === 'distraction'" class="panel panel--calm-task fade-in">
       <h2 class="panel-title">Quick calm task</h2>
       <p class="instruction instruction--calm">{{ distractionPrompt }}</p>
@@ -59,7 +59,9 @@
     <!-- RECALL -->
     <div *ngIf="phase === 'recall'" class="panel fade-in">
       <h2 class="panel-title">Which cards did you see earlier?</h2>
-      <p class="instruction">Select {{ studyCards.length }} cards only 😊</p>
+      <p class="instruction">
+        Select {{ studyCards.length }} cards. You can tap a card again to change your mind, then tap Submit when you are ready 😊
+      </p>
 
       <div class="feedback" [class.visible]="!!feedbackMessage">{{ feedbackMessage || ' ' }}</div>
 
@@ -73,6 +75,16 @@
           [class.blocked]="isBusy">
           <img class="mrc-face__img" [src]="c.emoji" alt="" decoding="async" />
         </button>
+      </div>
+
+      <div class="btn-col">
+        <ion-button
+          class="big-btn"
+          expand="block"
+          (click)="submitRecall()"
+          [disabled]="selectedAnswers.length !== studyCards.length || isBusy">
+          Submit answers
+        </ion-button>
       </div>
     </div>
 

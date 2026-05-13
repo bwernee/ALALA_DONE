@@ -1,4 +1,4 @@
-<ion-content class="lavender-content progress-screen">
+<ion-content class="lavender-content progress-screen" [scrollY]="true" [fullscreen]="false">
   <div class="lavender-container app-container">
     <app-global-header>
       <div gh-left>
@@ -11,7 +11,7 @@
       <div gh-center>
         <div class="app-header__body">
           <h1 class="app-header__title">Progress</h1>
-          <p class="app-header__subtitle">Your magical memory companion</p>
+          <p class="app-header__subtitle">Your scores and visits</p>
         </div>
       </div>
     </app-global-header>
@@ -35,7 +35,7 @@
                 <ion-icon name="stats-chart-outline"></ion-icon>
               </div>
               <h3>View Statistics</h3>
-              <p>See your accuracy, time, and progress charts</p>
+              <p>Charts for accuracy and time</p>
               <div class="play-button">
                 <ion-icon name="stats-chart-outline"></ion-icon>
                 View Details
@@ -61,7 +61,7 @@
                 <ion-icon name="analytics-outline"></ion-icon>
               </div>
               <h3>Performance by Category</h3>
-              <p>View detailed analytics and insights</p>
+              <p>See how each category scores</p>
               <div class="play-button">
                 <ion-icon name="analytics"></ion-icon>
                 View Details
@@ -88,7 +88,7 @@
                 <ion-icon name="calendar-outline"></ion-icon>
               </div>
               <h3>Session History</h3>
-              <p>Review your recent activity</p>
+              <p>Open your last sessions</p>
               <div class="play-button">
                 <ion-icon name="time"></ion-icon>
                 View History

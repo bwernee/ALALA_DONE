@@ -404,7 +404,7 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
         '',
         '• Look at the photo.',
         '• Tap the correct category (People, Places, Objects).',
-        '• No timer — take your time.',
+        '• No timer. Take your time.',
       ].join('\n'),
       confirmText: 'Start',
       cancelText: 'Back',

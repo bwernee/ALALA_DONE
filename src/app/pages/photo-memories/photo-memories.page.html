@@ -12,7 +12,7 @@
       <div gh-center>
         <div class="app-header__body">
           <h1 class="app-header__title">Photo Memories</h1>
-          <p class="app-header__subtitle">Browse your captured moments</p>
+          <p class="app-header__subtitle">Albums, or all your photos</p>
         </div>
       </div>
       <div gh-right>
@@ -38,7 +38,7 @@
             Cancel
           </ion-button>
           
-          <ion-button fill="clear" class="select-all-btn" (click)="selectAllCards()" [disabled]="selectedCards.size === cards.length">
+          <ion-button fill="clear" class="select-all-btn" (click)="selectAllCards()" [disabled]="galleryCards.length === 0 || selectedCards.size === galleryCards.length">
             <ion-icon name="checkmark-circle" slot="start"></ion-icon>
             Select&nbsp;All
           </ion-button>
@@ -52,11 +52,31 @@
         <div class="selection-count">{{ selectedCards.size }} selected</div>
       </div>
 
+      <div class="album-strip-wrap" *ngIf="!isLoading && cards.length > 0">
+        <div class="album-strip" role="tablist" aria-label="Photo albums">
+          <button
+            type="button"
+            class="album-chip"
+            role="tab"
+            *ngFor="let a of photoAlbums"
+            [attr.aria-selected]="selectedAlbumId === a.id"
+            [class.album-chip--active]="selectedAlbumId === a.id"
+            (click)="selectPhotoAlbum(a.id)">
+            <span class="album-chip__title">{{ a.title }}</span>
+            <span class="album-chip__count">{{ a.count }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="album-empty-hint" *ngIf="galleryCards.length === 0">
+        <p>No photos in this album.</p>
+        <button type="button" class="album-empty-hint__btn" (click)="selectPhotoAlbum('all')">Show all photos</button>
+      </div>
       
-      <div class="gallery-grid">
+      <div class="gallery-grid" *ngIf="galleryCards.length > 0">
         <div
           class="gallery-item"
-          *ngFor="let card of cards; let i = index; trackBy: trackByCardId"
+          *ngFor="let card of galleryCards; let i = index; trackBy: trackByCardId"
           [class.selected]="selectedCards.has(card.id)"
           (click)="isSelectionMode ? toggleCardSelection(card.id) : openDetailView(card, i)">
           <img [src]="imgSrc(card)" [alt]="card.label || 'Memory'" class="gallery-image" />
@@ -88,7 +108,7 @@
           </div>
         </div>
         <h2 class="empty-state__title">No Photos yet</h2>
-        <p class="empty-state__copy" *ngIf="!isPatientMode">Tap the + to add a photo.</p>
+        <p class="empty-state__copy" *ngIf="!isPatientMode">Tap + to add a photo.</p>
         <p class="empty-state__copy" *ngIf="isPatientMode">No photos have been added yet.</p>
         <button type="button" class="empty-state__cta" *ngIf="!isPatientMode" (click)="goToAddFlashcard()">
           <ion-icon name="add" aria-hidden="true"></ion-icon>
@@ -102,7 +122,7 @@
 
 
 <div class="detail-overlay" *ngIf="showDetailModal" (click)="closeDetailView()">
-  <button class="nav-btn prev-btn" (click)="prevImage(); $event.stopPropagation()" *ngIf="cards.length > 1">
+  <button class="nav-btn prev-btn" (click)="prevImage(); $event.stopPropagation()" *ngIf="detailContextCards.length > 1">
     <ion-icon name="chevron-back"></ion-icon>
   </button>
 
@@ -140,7 +160,7 @@
     </div>
   </div>
 
-  <button class="nav-btn next-btn" (click)="nextImage(); $event.stopPropagation()" *ngIf="cards.length > 1">
+  <button class="nav-btn next-btn" (click)="nextImage(); $event.stopPropagation()" *ngIf="detailContextCards.length > 1">
     <ion-icon name="chevron-forward"></ion-icon>
   </button>
 </div>

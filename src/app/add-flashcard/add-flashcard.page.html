@@ -10,8 +10,18 @@
       </div>
       <div gh-center>
         <div class="app-header__body">
-          <h1 class="app-header__title">{{ isEditMode ? 'Edit Flashcard' : 'Add Flashcard' }}</h1>
-          <p class="app-header__subtitle">Save a photo and voice memory</p>
+          <h1 class="app-header__title">
+            <ng-container *ngIf="isMemoryRecallPictureMode; else flashTitle">
+              {{ isEditMode ? 'Edit picture' : 'Add picture' }}
+            </ng-container>
+            <ng-template #flashTitle>{{ isEditMode ? 'Edit Flashcard' : 'Add Flashcard' }}</ng-template>
+          </h1>
+          <p class="app-header__subtitle">
+            <ng-container *ngIf="isMemoryRecallPictureMode; else flashSub">
+              Just for Memory Recall.
+            </ng-container>
+            <ng-template #flashSub>A photo and your voice</ng-template>
+          </p>
         </div>
       </div>
       <div gh-right>
@@ -21,14 +31,14 @@
             [disabled]="isSaving"
             fill="clear"
             class="save-btn"
-            aria-label="Save flashcard">
+            [attr.aria-label]="isMemoryRecallPictureMode ? 'Save picture' : 'Save flashcard'">
             <ion-icon name="checkmark-outline" slot="icon-only"></ion-icon>
           </ion-button>
         </ion-buttons>
       </div>
     </app-global-header>
     
-    <div class="cute-card form-card" *ngIf="fromCategoryMatch">
+    <div class="cute-card form-card" *ngIf="fromCategoryMatch && !isMemoryRecallPictureMode">
       <div class="card-header">
         <div class="header-content">
           <div class="header-icon" aria-hidden="true">
@@ -57,7 +67,7 @@
       </div>
     </div>
 
-    <div class="cute-card form-card" *ngIf="activeTarget === 'builtin' && !fromCategoryMatch">
+    <div class="cute-card form-card" *ngIf="activeTarget === 'builtin' && !fromCategoryMatch && !isMemoryRecallPictureMode">
       <div class="card-header">
         <div class="header-content">
           <div class="header-icon" aria-hidden="true">
@@ -78,7 +88,7 @@
     </div>
 
     
-    <div class="custom-categories-lavender" *ngIf="activeTarget === 'custom' && !fromCategoryMatch">
+    <div class="custom-categories-lavender" *ngIf="activeTarget === 'custom' && !fromCategoryMatch && !isMemoryRecallPictureMode">
       <div class="categories-title">Choose Category</div>
       <div class="categories-grid">
         <div 
@@ -101,7 +111,8 @@
           </div>
           <div class="header-text">
             <h2>Name</h2>
-            <p>What should we call this memory?</p>
+            <p *ngIf="!isMemoryRecallPictureMode">What should we call this memory?</p>
+            <p *ngIf="isMemoryRecallPictureMode">Short label so you can tell pictures apart (optional for the game)</p>
           </div>
         </div>
       </div>
@@ -182,7 +193,7 @@
             </div>
 
             <div class="image-confirm-text">
-              Use this image for your flashcard?
+              {{ isMemoryRecallPictureMode ? 'Use this image for Memory Recall?' : 'Use this image for your flashcard?' }}
             </div>
 
             <div class="image-confirm-actions">
@@ -199,7 +210,7 @@
     </ion-modal>
 
     
-    <div class="cute-card form-card">
+    <div class="cute-card form-card" *ngIf="!isMemoryRecallPictureMode">
       <div class="card-header">
         <div class="header-content">
           <div class="header-icon" aria-hidden="true">
@@ -295,7 +306,7 @@
             (click)="saveFlashcard()"
             [disabled]="isSaving">
             <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
-            {{ isSaving ? 'Saving...' : 'Save Flashcard' }}
+            {{ isSaving ? 'Saving...' : (isMemoryRecallPictureMode ? 'Save picture' : 'Save Flashcard') }}
           </ion-button>
         </div>
       </div>

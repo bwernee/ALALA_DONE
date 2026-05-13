@@ -10,6 +10,7 @@ import { ConfirmService } from '../../services/confirm.service';
 import { PatientModeToastService } from '../../services/patient-mode-toast.service';
 import { MediaService } from '../../services/media.service';
 import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
+import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 
 interface CaregiverInfo {
   name: string;
@@ -74,7 +75,8 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     private patientModeToast: PatientModeToastService,
     private popoverCtrl: PopoverController,
     private loadingCtrl: LoadingController,
-    private mediaService: MediaService
+    private mediaService: MediaService,
+    public patientFooterNav: PatientFooterNavService
   ) {}
 
   ngOnInit() {
@@ -216,7 +218,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
         return;
       }
 
-      const profile = await this.firebaseService.getUserProfile(user.uid);
+      /** Always show the patient owner’s account on Patient Profile, never the viewing grantee’s. */
+      const profileSourceUid = this.firebaseService.getPatientDataCaregiverId()?.trim() || user.uid;
+      const profile = await this.firebaseService.getUserProfile(profileSourceUid);
       const rootName = (profile?.name || '').trim();
       const rootEmail = (profile?.email || user.email || '').trim();
       const docPhone = (

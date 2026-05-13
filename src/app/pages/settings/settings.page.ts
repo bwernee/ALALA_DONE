@@ -9,6 +9,7 @@ import {
 } from '../../services/firebase.service';
 import { ConfirmService } from '../../services/confirm.service';
 import { PatientModeToastService } from '../../services/patient-mode-toast.service';
+import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 
 @Component({
   selector: 'app-settings',
@@ -30,7 +31,7 @@ export class SettingsPage implements OnInit, ViewWillEnter {
 
   
   hasPin = false;
-  maskedPin = '—';
+  maskedPin = 'Not set';
   revealedPin = '';
   showMasked = true;
   isEditingPassword = false;
@@ -83,7 +84,8 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
     private patientModeToast: PatientModeToastService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    public patientFooterNav: PatientFooterNavService
   ) {}
 
   async ngOnInit() {
@@ -307,7 +309,7 @@ export class SettingsPage implements OnInit, ViewWillEnter {
       const currentUser = this.firebaseService.getCurrentUser();
       if (!currentUser) {
         this.hasPin = false;
-        this.maskedPin = '—';
+        this.maskedPin = 'Not set';
         this.revealedPin = '';
         return;
       }
@@ -318,13 +320,13 @@ export class SettingsPage implements OnInit, ViewWillEnter {
         this.maskedPin = this.makeMask(savedPin.length);
         this.revealedPin = savedPin;
       } else {
-        this.maskedPin = '—';
+        this.maskedPin = 'Not set';
         this.revealedPin = '';
       }
     } catch (error) {
       console.error('Failed to load caregiver password:', error);
       this.hasPin = false;
-      this.maskedPin = '—';
+      this.maskedPin = 'Not set';
       this.revealedPin = '';
     }
   }
@@ -371,7 +373,7 @@ export class SettingsPage implements OnInit, ViewWillEnter {
         this.revealedPin = savedPin;
       } else {
         this.hasPin = false;
-        this.maskedPin = '—';
+        this.maskedPin = 'Not set';
         this.revealedPin = '';
       }
       this.cdr.detectChanges();
@@ -395,7 +397,7 @@ export class SettingsPage implements OnInit, ViewWillEnter {
         this.saving = false; return;
       }
       if (this.form.newPin.length < 4 || this.form.newPin.length > 32) {
-        await this.toast('Password must be 4–32 characters', 'warning');
+        await this.toast('Password must be 4 to 32 characters', 'warning');
         this.saving = false; return;
       }
       if (this.form.newPin !== this.form.confirmPin) {
@@ -706,6 +708,26 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     return this.inviteeNameCache[uid] || uid;
   }
 
+  async cancelPendingTrustedInviteSent(inv: TrustedPatientInvite): Promise<void> {
+    if (!this.canManageTrustedFamily || !inv?.id) return;
+    const ok = await this.confirmService.confirm({
+      title: 'Cancel invitation?',
+      message:
+        'The trusted family member will no longer see this invite. You can send a new invitation afterward.',
+      confirmText: 'Cancel invite',
+      cancelText: 'Back',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    try {
+      await this.firebaseService.cancelPendingTrustedPatientInviteAsCaregiver(inv.id);
+      await this.reloadTrustedFamilyLists();
+      await this.confirmService.notify('Pending invitation removed.', 'Cancelled');
+    } catch (e: any) {
+      await this.confirmService.notify(e?.message || 'Could not cancel invite.', 'Error');
+    }
+  }
+
   async sendTrustedFamilyInvite() {
     const pid = (this.trustedFamilyPatientId || '').trim();
     const contact = (this.trustedFamilyContact || '').trim();
@@ -726,26 +748,32 @@ export class SettingsPage implements OnInit, ViewWillEnter {
       return;
     }
     this.trustedFamilyLoading = true;
+    this.cdr.markForCheck();
+    let successMessage: string | null = null;
+    let errorMessage: string | null = null;
     try {
       await this.firebaseService.sendTrustedPatientAccessInvite(pid, contact);
       await this.reloadTrustedFamilyLists();
-      await this.confirmService.notify(
-        'Invitation sent. They can accept it from their Patients screen.',
-        'Sent',
-        {
-          afterDismiss: () => {
-            this.trustedFamilyContact = '';
-          }
-        }
-      );
+      successMessage =
+        'Invitation sent. They can accept it from their Patients screen.';
     } catch (e: any) {
-      await this.confirmService.notify(e?.message || 'Could not send invite.', 'Error', {
+      errorMessage = e?.message || 'Could not send invite.';
+    } finally {
+      this.trustedFamilyLoading = false;
+      this.cdr.detectChanges();
+    }
+    if (errorMessage) {
+      await this.confirmService.notify(errorMessage, 'Error', {
         afterDismiss: () => {
           this.trustedFamilyContact = '';
         }
       });
-    } finally {
-      this.trustedFamilyLoading = false;
+    } else if (successMessage) {
+      await this.confirmService.notify(successMessage, 'Sent', {
+        afterDismiss: () => {
+          this.trustedFamilyContact = '';
+        }
+      });
     }
   }
 

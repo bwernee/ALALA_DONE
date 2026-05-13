@@ -13,7 +13,9 @@
       <div gh-center>
         <div class="app-header__body">
           <h1 class="app-header__title">Video Memories</h1>
-          <p class="app-header__subtitle">Your magical memory companion</p>
+          <p class="app-header__subtitle">
+            {{ isSelectionMode ? 'Tap clips to choose, then remove.' : 'Tap to watch; ⋯ for more.' }}
+          </p>
         </div>
       </div>
       <div gh-right>
@@ -46,7 +48,7 @@
           </div>
         </div>
         <h2 class="empty-state__title">No Videos yet</h2>
-        <p class="empty-state__copy" *ngIf="!isPatientMode">Tap the button below to add a memory.</p>
+        <p class="empty-state__copy" *ngIf="!isPatientMode">Tap + to add a video.</p>
         <p class="empty-state__copy" *ngIf="isPatientMode">No videos have been added yet.</p>
         <button type="button" class="empty-state__cta" *ngIf="!isPatientMode" (click)="openAddMenu()">
           <ion-icon name="add" aria-hidden="true"></ion-icon>
@@ -56,39 +58,93 @@
     </div>
 
     
-    <div class="gallery-container" *ngIf="!isLoading && videos.length > 0">
+    <div class="video-selection-bar" *ngIf="isSelectionMode && !isPatientMode && videos.length > 0">
+      <div class="video-selection-bar__row">
+        <button type="button" class="video-selection-bar__text-btn" (click)="cancelSelectionMode()">Cancel</button>
+        <span class="video-selection-bar__count">{{ selectedVideos.size }} selected</span>
+      </div>
+      <div class="video-selection-bar__row video-selection-bar__row--actions">
+        <button
+          type="button"
+          class="video-selection-bar__pill"
+          (click)="selectAllVideos()"
+          [disabled]="selectedVideos.size >= videos.length">
+          Select all
+        </button>
+        <button
+          type="button"
+          class="video-selection-bar__pill video-selection-bar__pill--danger"
+          (click)="deleteSelectedVideos()"
+          [disabled]="selectedVideos.size === 0">
+          Delete selected
+        </button>
+      </div>
+    </div>
 
-      <div class="gallery-grid">
-        <div
-          class="gallery-item"
-          [class.selected]="selectedVideos.has(video.id)"
-          *ngFor="let video of videos; let i = index"
-          (click)="isSelectionMode ? toggleVideoSelection(video.id) : openReelsAt(i)">
-          
-          <div class="video-thumbnail">
-            <video
-              #thumbVideo
-              class="video-thumb-video"
-              [attr.data-video-id]="video.id"
-              [attr.aria-label]="video.label || 'Video memory'"
-              [poster]="video.poster || placeholderDataUrl"
-              [src]="video.src"
-              muted
-              playsinline
-              preload="metadata"
-              (loadeddata)="onThumbVideoLoaded($event)"
-              (error)="onThumbVideoError($event, video)"
-            ></video>
-            
-            <div class="play-overlay">
-              <ion-icon name="play"></ion-icon>
+    
+    <div class="video-list-container" *ngIf="!isLoading && videos.length > 0">
+      <div
+        class="video-list__row"
+        *ngFor="let video of videos; let i = index"
+        [class.video-list__row--selected]="selectedVideos.has(video.id)">
+        <div class="video-list__pick" *ngIf="isSelectionMode" (click)="$event.stopPropagation()">
+          <ion-checkbox
+            [checked]="selectedVideos.has(video.id)"
+            (ionChange)="onSelectionCheckboxChange($event, video.id)"
+            [attr.aria-label]="'Select ' + (video.label || 'video')">
+          </ion-checkbox>
+        </div>
+        <div class="video-list__row-main" (click)="onVideoListRowActivate(i, $event)">
+          <div class="video-list__thumb">
+            <div class="video-thumbnail video-thumbnail--list">
+              <video
+                #thumbVideo
+                class="video-thumb-video"
+                [attr.data-video-id]="video.id"
+                [attr.aria-label]="video.label || 'Video memory'"
+                [poster]="video.poster || placeholderDataUrl"
+                [src]="video.src"
+                muted
+                playsinline
+                preload="metadata"
+                (loadeddata)="onThumbVideoLoaded($event)"
+                (error)="onThumbVideoError($event, video)"
+              ></video>
+              <div class="play-overlay play-overlay--list" *ngIf="!isSelectionMode">
+                <ion-icon name="play"></ion-icon>
+              </div>
             </div>
+          </div>
+          <div class="video-list__meta">
+            <span class="video-list__name">{{ video.label || 'Video' }}</span>
+          </div>
+        </div>
+        <div class="video-list__actions" *ngIf="!isPatientMode && !isSelectionMode" (click)="$event.stopPropagation()">
+          <button
+            type="button"
+            class="video-list__kebab"
+            [class.video-list__kebab--open]="openRowMenuVideoId === video.id"
+            (click)="toggleRowVideoMenu(video.id, $event)"
+            [attr.aria-expanded]="openRowMenuVideoId === video.id"
+            aria-haspopup="true"
+            aria-label="More actions">
+            <ion-icon name="ellipsis-vertical"></ion-icon>
+          </button>
+          <div class="video-list__menu" *ngIf="openRowMenuVideoId === video.id" role="menu">
+            <button type="button" class="video-list__menu-item" role="menuitem" (click)="onRowVideoEdit(video, $event)">
+              <ion-icon name="create-outline" aria-hidden="true"></ion-icon>
+              Edit
+            </button>
+            <button type="button" class="video-list__menu-item video-list__menu-item--danger" role="menuitem" (click)="onRowVideoDelete(video, i, $event)">
+              <ion-icon name="trash-outline" aria-hidden="true"></ion-icon>
+              Delete
+            </button>
           </div>
         </div>
       </div>
     </div>
 
-    <ion-fab vertical="bottom" horizontal="end" slot="fixed" *ngIf="!isLoading && !isPatientMode">
+    <ion-fab vertical="bottom" horizontal="end" slot="fixed" *ngIf="!isLoading && !isPatientMode && !isSelectionMode">
       <ion-fab-button class="add-video-fab" (click)="openAddMenu()" aria-label="Add Video">
         <ion-icon name="add"></ion-icon>
       </ion-fab-button>
@@ -106,23 +162,6 @@
           Delete All
         </button>
         <button type="button" class="header-menu-action cancel" (click)="closeHeaderMenu()">
-          Cancel
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Single-select actions modal (edit/delete a chosen video) -->
-  <div *ngIf="showSelectOneActionsModal" class="modal-overlay" (click)="closeSelectOneActionsModal()">
-    <div class="modal-content header-menu-modal" (click)="$event.stopPropagation()">
-      <div class="header-menu-actions">
-        <button type="button" class="header-menu-action" (click)="onSelectOneEdit()">
-          Edit name
-        </button>
-        <button type="button" class="header-menu-action danger" (click)="onSelectOneDelete()">
-          Delete
-        </button>
-        <button type="button" class="header-menu-action cancel" (click)="closeSelectOneActionsModal()">
           Cancel
         </button>
       </div>

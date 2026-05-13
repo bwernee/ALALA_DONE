@@ -6,6 +6,7 @@ import { FirebaseService } from '../../services/firebase.service';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
 import { PatientModeToastService } from '../../services/patient-mode-toast.service';
+import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 
 
 @Component({
@@ -55,7 +56,8 @@ export class HomePage implements OnInit, OnDestroy {
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
     private patientModeToast: PatientModeToastService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    public patientFooterNav: PatientFooterNavService
   ) {}
 
   ngOnInit() {

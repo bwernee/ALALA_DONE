@@ -77,6 +77,10 @@ export class AddFlashcardPage implements OnInit {
   fromCategoryMatch = false;
   categorySelectOptions: { key: string; label: string }[] = [];
   selectedCategoryKey: string | null = null;
+
+  /** Reuse this page for Memory Recall: picture only, stored separately from flashcards (query: purpose=memory-recall). */
+  isMemoryRecallPictureMode = false;
+  memoryRecallEditPictureId: string | null = null;
   
   isEditMode = false;
   editCardId: string | null = null;
@@ -117,57 +121,59 @@ export class AddFlashcardPage implements OnInit {
     const stateId: string | undefined = st.defaultCategoryId;
     const stateName: string | undefined = st.defaultCategoryName;
     const qpId = this.route.snapshot.queryParamMap.get('defaultCategoryId') || undefined;
-    const qpBuiltin = this.route.snapshot.queryParamMap.get('defaultCategory');
+    const qpBuiltin = this.route.snapshot.queryParamMap.get('defaultCategory') || undefined;
     const qpEditCardId = this.route.snapshot.queryParamMap.get('editCardId') || undefined;
     const qpEditLabel = this.route.snapshot.queryParamMap.get('editLabel') || undefined;
     const qpEditImage = this.route.snapshot.queryParamMap.get('editImage') || undefined;
     const qpEditAudio = this.route.snapshot.queryParamMap.get('editAudio') || undefined;
     const qpEditDuration = this.route.snapshot.queryParamMap.get('editDuration') || undefined;
 
-    this.defaultCategoryId = (stateId || qpId || null);
-    this.defaultCategoryName = stateName || null;
+    this.isMemoryRecallPictureMode = this.route.snapshot.queryParamMap.get('purpose') === 'memory-recall';
+    this.memoryRecallEditPictureId = this.route.snapshot.queryParamMap.get('editPictureId') || null;
 
-    this.fromCategoryMatch = this.route.snapshot.queryParamMap.get('from') === 'category-match';
-
-    
     this.customCategories = this.getAllCategories();
 
-    
-    if (this.defaultCategoryId && this.customCategories.some(c => c.id === this.defaultCategoryId)) {
-      this.activeTarget = 'custom';
-      this.selectedCustomCategoryId = this.defaultCategoryId;
-      console.log(' Set to custom category:', this.defaultCategoryId, this.customCategories.find(c => c.id === this.defaultCategoryId)?.name);
-    } else if (qpBuiltin && ['people','objects','places'].includes(qpBuiltin)) {
-      this.activeTarget = 'builtin';
-      this.category = qpBuiltin as BuiltinCat;
-      console.log(' Set to builtin category:', qpBuiltin);
-    }
+    if (!this.isMemoryRecallPictureMode) {
+      this.defaultCategoryId = (stateId || qpId || null);
+      this.defaultCategoryName = stateName || null;
 
-    
-    if (qpEditCardId || qpEditLabel) {
-      this.isEditMode = true;
-      this.editCardId = qpEditCardId || null;
-      this.name = qpEditLabel || '';
-      
-      
-      if (qpEditImage || qpEditAudio) {
-        
-        this.image = qpEditImage || null;
-        this.audio = qpEditAudio || null;
-        this.audioDuration = qpEditDuration ? Number(qpEditDuration) : 0;
-        console.log('️ Edit mode: Loaded data from query params', {
-          name: this.name,
-          hasImage: !!this.image,
-          hasAudio: !!this.audio,
-          duration: this.audioDuration
-        });
-      } else {
-        
-        this.loadExistingCardData();
+      this.fromCategoryMatch = this.route.snapshot.queryParamMap.get('from') === 'category-match';
+
+      if (this.defaultCategoryId && this.customCategories.some(c => c.id === this.defaultCategoryId)) {
+        this.activeTarget = 'custom';
+        this.selectedCustomCategoryId = this.defaultCategoryId;
+        console.log(' Set to custom category:', this.defaultCategoryId, this.customCategories.find(c => c.id === this.defaultCategoryId)?.name);
+      } else if (qpBuiltin && ['people','objects','places'].includes(qpBuiltin)) {
+        this.activeTarget = 'builtin';
+        this.category = qpBuiltin as BuiltinCat;
+        console.log(' Set to builtin category:', qpBuiltin);
       }
-    }
 
-    this.setupCategorySelectOptions();
+      if (qpEditCardId || qpEditLabel) {
+        this.isEditMode = true;
+        this.editCardId = qpEditCardId || null;
+        this.name = qpEditLabel || '';
+
+        if (qpEditImage || qpEditAudio) {
+          this.image = qpEditImage || null;
+          this.audio = qpEditAudio || null;
+          this.audioDuration = qpEditDuration ? Number(qpEditDuration) : 0;
+          console.log('️ Edit mode: Loaded data from query params', {
+            name: this.name,
+            hasImage: !!this.image,
+            hasAudio: !!this.audio,
+            duration: this.audioDuration
+          });
+        } else {
+          this.loadExistingCardData();
+        }
+      }
+
+      this.setupCategorySelectOptions();
+    } else if (this.memoryRecallEditPictureId) {
+      this.isEditMode = true;
+      void this.loadMemoryRecallPictureForEdit();
+    }
   }
 
   ngOnDestroy() {
@@ -256,6 +262,11 @@ export class AddFlashcardPage implements OnInit {
   }
 
   private hasUnsavedChanges(): boolean {
+    if (this.isMemoryRecallPictureMode) {
+      const nameChanged = (this.name || '').trim().length > 0;
+      const hasImage = !!this.image || !!this.pendingImage;
+      return nameChanged || hasImage;
+    }
     const nameChanged = (this.name || '').trim().length > 0;
     const hasImage = !!this.image || !!this.pendingImage;
     const hasAudio = !!this.audio || this.isRecording;
@@ -1172,13 +1183,16 @@ export class AddFlashcardPage implements OnInit {
         localStorage.setItem(key, JSON.stringify(copy));
         return;
       } catch (e) {
-        copy.splice(0, Math.min(3, copy.length - minKeep));
+        // Newest cards are at the front (unshift). Drop oldest from the tail to keep recent uploads.
+        const remove = Math.min(3, copy.length - minKeep);
+        if (remove <= 0) break;
+        copy.splice(copy.length - remove, remove);
         if (copy.length < minKeep) break;
       }
     }
     try {
-      const lastOne = arr.slice(-minKeep);
-      localStorage.setItem(key, JSON.stringify(lastOne));
+      const keepNewest = copy.length >= minKeep ? copy.slice(0, minKeep) : arr.slice(0, minKeep);
+      localStorage.setItem(key, JSON.stringify(keepNewest));
     } catch (e2) {
       console.error('Still cannot save after trimming. Storage is full.', e2);
       throw e2;
@@ -1200,9 +1214,122 @@ export class AddFlashcardPage implements OnInit {
     return audioDataUrl;
   }
 
+  private async loadMemoryRecallPictureForEdit(): Promise<void> {
+    if (!this.memoryRecallEditPictureId) return;
+    try {
+      const list = await this.firebaseService.getMemoryRecallPicturesOnce();
+      const pic = list.find(p => p.id === this.memoryRecallEditPictureId);
+      if (pic) {
+        this.name = pic.label;
+        this.image = pic.src;
+        this.cdr.detectChanges();
+      }
+    } catch (e) {
+      console.warn('loadMemoryRecallPictureForEdit', e);
+    }
+  }
+
+  private persistMemoryRecallPictureLocal(entry: { id: string; label: string; src: string; createdAt: number }): void {
+    try {
+      const key = this.firebaseService.memoryRecallPicturesLocalStorageKey();
+      const raw = localStorage.getItem(key);
+      let list: Array<{ id: string; label: string; src: string; createdAt: number }> = [];
+      try {
+        list = raw ? (JSON.parse(raw) as typeof list) : [];
+      } catch {
+        list = [];
+      }
+      const idx = list.findIndex(x => x.id === entry.id);
+      if (idx >= 0) list[idx] = entry;
+      else list.unshift(entry);
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch (e) {
+      console.warn('persistMemoryRecallPictureLocal failed', e);
+    }
+  }
+
+  async saveMemoryRecallPicture(): Promise<void> {
+    if (this.isSaving) return;
+
+    if (!this.name || this.name.trim().length === 0) {
+      await this.showAlert('Missing name', 'Please enter a short name for this picture.');
+      return;
+    }
+
+    if (!this.isEditMode && !this.image) {
+      await this.showAlert('Missing photo', 'Please add a photo for Memory Recall.');
+      return;
+    }
+
+    this.isSaving = true;
+    try {
+      await this.presentSavingLoading(this.isEditMode ? 'Updating picture...' : 'Saving picture...');
+
+      let imageSrc: string | null = null;
+      if (this.image) {
+        imageSrc = await this.ensurePersistentSrc(this.image, 'img', 'jpg');
+      } else if (!this.isEditMode) {
+        await this.presentErrorToast('Please add a photo.');
+        return;
+      }
+
+      const label = this.name.trim();
+      let cardId: string;
+
+      if (this.isEditMode && this.memoryRecallEditPictureId) {
+        await this.firebaseService.updateMemoryRecallPicture(this.memoryRecallEditPictureId, {
+          label,
+          ...(imageSrc ? { src: imageSrc } : {}),
+        });
+        cardId = this.memoryRecallEditPictureId;
+        const finalSrc = imageSrc || this.image || '';
+        if (!finalSrc) {
+          await this.presentErrorToast('Could not read the picture. Please try again.');
+          return;
+        }
+        this.persistMemoryRecallPictureLocal({
+          id: cardId,
+          label,
+          src: finalSrc,
+          createdAt: Date.now(),
+        });
+      } else {
+        if (!imageSrc) {
+          await this.presentErrorToast(
+            'Could not process the photo. Please try another image or take a new photo.'
+          );
+          return;
+        }
+        cardId = await this.firebaseService.createMemoryRecallPicture({ label, src: imageSrc });
+        this.persistMemoryRecallPictureLocal({
+          id: cardId,
+          label,
+          src: imageSrc,
+          createdAt: Date.now(),
+        });
+      }
+
+      const ok = await this.presentFlashcardSavedModal();
+      if (ok) {
+        await this.navigateBack();
+      }
+    } catch (error) {
+      console.error('Save memory recall picture error:', error);
+      const rawMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      await this.presentErrorToast(`Failed to save: ${rawMessage}`);
+    } finally {
+      await this.dismissSavingLoading();
+      this.isSaving = false;
+    }
+  }
+
   
   async saveFlashcard() {
     if (this.isSaving) return;
+    if (this.isMemoryRecallPictureMode) {
+      await this.saveMemoryRecallPicture();
+      return;
+    }
     if (await this.maybePromptToStopRecording('save this flashcard')) return;
     
     console.log(' Starting save process...');
@@ -1312,10 +1439,8 @@ export class AddFlashcardPage implements OnInit {
       // Ensure the blocking "Saving..." overlay is gone before showing the success modal.
       await this.dismissSavingLoading();
 
-      const ok = await this.presentFlashcardSavedModal();
-      if (ok) {
-        await this.navigateBack();
-      }
+      await this.presentFlashcardSavedModal();
+      await this.navigateBack(cardId);
 
     } catch (error) {
       console.error(' Save flashcard error:', error);
@@ -1364,11 +1489,11 @@ export class AddFlashcardPage implements OnInit {
     await this.presentToast(message, 'danger');
   }
 
-  private async presentSavingLoading(): Promise<void> {
+  private async presentSavingLoading(message = 'Saving flashcard...'): Promise<void> {
     try {
       await this.dismissSavingLoading();
       this.activeLoading = await this.loadingCtrl.create({
-        message: 'Saving flashcard...',
+        message,
         spinner: 'crescent',
         backdropDismiss: false,
       });
@@ -1392,7 +1517,9 @@ export class AddFlashcardPage implements OnInit {
         backdropDismiss: false,
         componentProps: {
           title: 'Saved!',
-          message: 'Flashcard saved successfully.',
+          message: this.isMemoryRecallPictureMode
+            ? (this.isEditMode ? 'Picture updated for Memory Recall.' : 'Picture saved for Memory Recall.')
+            : 'Flashcard saved successfully.',
           confirmText: 'OK',
           showDismiss: false,
           tone: 'default',
@@ -1450,7 +1577,9 @@ export class AddFlashcardPage implements OnInit {
         // Also write legacy key for older pages/flows that still read `${cat}Cards_${uid}`
         try {
           const legacyExisting = this.safeGetArray<BuiltinCard>(legacyKey);
-          legacyExisting.unshift(cardData);
+          const li = legacyExisting.findIndex(c => c.id === cardId);
+          if (li >= 0) legacyExisting[li] = cardData;
+          else legacyExisting.unshift(cardData);
           this.trySaveWithTrim(legacyKey, legacyExisting, 1);
         } catch {}
       } else if (this.selectedCustomCategoryId) {
@@ -1493,22 +1622,32 @@ export class AddFlashcardPage implements OnInit {
     }
   }
 
-  private async navigateBack(): Promise<void> {
+  private async navigateBack(focusCardId?: string | null): Promise<void> {
     try {
       // Avoid double-navigation: only dismiss if this page is truly presented as a modal.
       // Otherwise, navigate via the router only.
       const top = await this.modalCtrl.getTop();
       if (top) {
-        await top.dismiss({ saved: true });
+        await top.dismiss({ saved: true, focusCardId: focusCardId || undefined });
         return;
       }
+
+      if (this.isMemoryRecallPictureMode) {
+        await this.router.navigate(['/memory-recall-challenge'], { replaceUrl: true });
+        return;
+      }
+
+      const focusQ = focusCardId ? { focusCard: focusCardId } : {};
 
       if (this.activeTarget === 'builtin') {
         const dest = this.category === 'people' ? '/people' : 
                     this.category === 'objects' ? '/objects' : '/places';
-        await this.router.navigate([dest], { replaceUrl: true });
+        await this.router.navigate([dest], { replaceUrl: true, queryParams: focusQ });
       } else if (this.selectedCustomCategoryId) {
-        await this.router.navigate(['/category', this.selectedCustomCategoryId], { replaceUrl: true });
+        await this.router.navigate(['/category', this.selectedCustomCategoryId], {
+          replaceUrl: true,
+          queryParams: focusQ,
+        });
       } else {
         await this.router.navigate(['/'], { replaceUrl: true });
       }

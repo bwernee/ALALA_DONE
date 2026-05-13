@@ -8,6 +8,7 @@ import {
   filterSessionsForOverallStats,
 } from '../../utils/game-category-stats';
 import { ToastController, AlertController } from '@ionic/angular';
+import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 
 
 @Component({
@@ -63,7 +64,8 @@ export class ProgressPage implements OnInit {
     private cdr: ChangeDetectorRef,
     private router: Router,
     private alertCtrl: AlertController,
-    private location: Location
+    private location: Location,
+    private patientFooterNav: PatientFooterNavService
   ) {}
 
   goBack(): void {
@@ -809,7 +811,7 @@ export class ProgressPage implements OnInit {
   }
 
   navigateToPatientsDashboard() {
-    this.router.navigate(['/patients-dashboard']);
+    void this.patientFooterNav.goToPatientsDashboardFromFooter();
   }
 
   navigateToHome() {

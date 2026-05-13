@@ -24,7 +24,7 @@
             <span class="app-header__welcome-prefix">Welcome,</span>
             <span class="app-header__welcome-name"> {{ welcomeFirstName }}</span>
           </h1>
-          <p class="app-header__subtitle">You're doing great today.</p>
+          <p class="app-header__subtitle">We're glad you're here.</p>
         </div>
       </div>
       <div gh-right>
@@ -36,7 +36,7 @@
       </div>
     </app-global-header>
 
-    <p class="home-section-eyebrow">Action hub</p>
+    <p class="home-section-eyebrow">Quick start</p>
     <a
       routerLink="/brain-games"
       class="home-action-hub"
@@ -46,7 +46,7 @@
           <span class="home-action-hub__badge">Daily highlight</span>
           <h3 class="home-action-hub__title">Brain Games</h3>
           <p class="home-action-hub__desc">
-            Let's sharpen your mind today for a brighter tomorrow.
+            Short games to stretch your memory.
           </p>
           <span class="home-action-hub__cta"><span class="home-action-hub__cta-text">Begin now</span></span>
         </div>
@@ -134,7 +134,7 @@
       <span class="nav-label">Settings</span>
     </div>
 
-    <div class="nav-item" routerLink="/patients-dashboard">
+    <div class="nav-item" (click)="patientFooterNav.goToPatientsDashboardFromFooter()">
       <div class="nav-icon">
         <ion-icon name="people-outline"></ion-icon>
       </div>

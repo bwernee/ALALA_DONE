@@ -1,23 +1,22 @@
-<ion-header>
-  <ion-toolbar class="app-toolbar-purple">
-    <ion-buttons slot="start">
-      <ion-button fill="clear" color="light" (click)="goBack()">
-        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-    <ion-title color="light" class="header-title">Recent Sessions</ion-title>
-  </ion-toolbar>
-</ion-header>
+<ion-content class="lavender-content recent-sessions-screen" [scrollY]="true" [fullscreen]="false">
+  <div class="lavender-container">
+    <app-global-header>
+      <div gh-left>
+        <ion-buttons>
+          <ion-button class="back-btn" fill="clear" (click)="goBack()">
+            <ion-icon name="arrow-back-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </div>
+      <div gh-center>
+        <div class="app-header__body">
+          <h1 class="app-header__title">Recent Sessions</h1>
+          <p class="app-header__subtitle">Games you played lately</p>
+        </div>
+      </div>
+    </app-global-header>
 
-<ion-content class="recent-sessions-screen" fullscreen>
-  <div class="header-spacer"></div>
-  
-  <div class="game-section">
-    <div class="section-header-text">
-      <h2></h2>
-      <p>Your latest activity and performance</p>
-    </div>
-
+    <div class="game-section">
     <div class="session-list" *ngIf="recentSessions.length > 0">
       <div
         class="session-item"
@@ -50,27 +49,12 @@
     <div class="no-sessions-message" *ngIf="recentSessions.length === 0">
       <ion-icon name="school-outline"></ion-icon>
       <h3>No Quiz Sessions Yet</h3>
-      <p>Take some quizzes to see your recent session history here!</p>
+      <p>Play a game to see it listed here.</p>
       <ion-button routerLink="/home" fill="solid" color="primary">
         <ion-icon name="play" slot="start"></ion-icon>
         Start a Quiz
       </ion-button>
     </div>
-  </div>
-
-  
-  <div class="floating-elements">
-    <div class="floating-emoji emoji-1">
-      <ion-icon name="time-outline"></ion-icon>
-    </div>
-    <div class="floating-emoji emoji-2">
-      <ion-icon name="calendar-outline"></ion-icon>
-    </div>
-    <div class="floating-emoji emoji-3">
-      <ion-icon name="star-outline"></ion-icon>
-    </div>
-    <div class="floating-emoji emoji-4">
-      <ion-icon name="trophy-outline"></ion-icon>
     </div>
   </div>
 
@@ -120,16 +104,13 @@
 
           <div class="section-header-text" style="margin-top: 18px;">
             <h2>Answers</h2>
-            <p>Per-card time and answers</p>
+            <p>Time and answer per card</p>
           </div>
 
           <div *ngIf="!hasSessionItemDetails(selectedSession)" class="no-sessions-message">
             <ion-icon name="information-circle-outline"></ion-icon>
             <h3>Details not available</h3>
-            <p>
-              This session was saved without per-flashcard details. Play a new session and open it here to see
-              the answer + duration for each flashcard.
-            </p>
+            <p>This run has no per-card breakdown. New games save each card here.</p>
           </div>
 
           <div class="session-list" *ngIf="hasSessionItemDetails(selectedSession)">
@@ -140,13 +121,13 @@
               </div>
               <div class="session-details">
                 <div class="session-stat">
-                  <span>{{ item.correctAnswer || '—' }}</span>
+                  <span>{{ item.correctAnswer || 'None' }}</span>
                   <span class="accuracy-badge" [class]="item.isCorrect ? 'excellent' : 'poor'">
                     {{ item.isCorrect ? 'Correct' : (item.selectedAnswer ? 'Wrong' : 'Skipped') }}
                   </span>
                 </div>
                 <div class="session-meta">
-                  Answer: {{ item.selectedAnswer || '—' }} •
+                  Answer: {{ item.selectedAnswer || 'None' }} •
                   Time: {{ formatSeconds(item.durationSeconds) }}
                 </div>
               </div>

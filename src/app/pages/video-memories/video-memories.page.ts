@@ -21,6 +21,7 @@ import {
   ChangeDetectorRef,
   Component,
   ElementRef,
+  HostListener,
   OnDestroy,
   OnInit,
   QueryList,
@@ -201,8 +202,9 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   /** Set of selected video IDs */
   selectedVideos: Set<string> = new Set();
   showHeaderMenuModal = false;
-  showSelectOneActionsModal = false;
-  private selectOneVideoId: string | null = null;
+
+  /** Row “⋯” menu (list layout): which video id’s menu is open. */
+  openRowMenuVideoId: string | null = null;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // EDIT MODAL STATE
@@ -262,12 +264,70 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(ev: MouseEvent): void {
+    if (!this.openRowMenuVideoId) return;
+    const t = ev.target as HTMLElement | null;
+    if (t?.closest?.('.video-list__actions')) return;
+    this.openRowMenuVideoId = null;
+    this.cdr.detectChanges();
+  }
+
+  toggleRowVideoMenu(videoId: string, ev: Event): void {
+    try {
+      ev.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    const id = (videoId || '').trim();
+    if (!id) return;
+    this.openRowMenuVideoId = this.openRowMenuVideoId === id ? null : id;
+    this.cdr.detectChanges();
+  }
+
+  closeRowVideoMenu(): void {
+    this.openRowMenuVideoId = null;
+    this.cdr.detectChanges();
+  }
+
+  onVideoListRowActivate(index: number, ev: MouseEvent): void {
+    const el = ev.target as HTMLElement | null;
+    if (el?.closest?.('.video-list__actions')) return;
+    if (el?.closest?.('.video-list__pick')) return;
+    if (this.isSelectionMode) {
+      const id = this.videos[index]?.id;
+      if (id) this.toggleVideoSelection(id);
+      return;
+    }
+    this.openReelsAt(index);
+  }
+
+  onRowVideoEdit(video: VideoView, ev: Event): void {
+    try {
+      ev.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    this.closeRowVideoMenu();
+    if (this.isPatientMode) return;
+    this.editVideo(video);
+  }
+
+  async onRowVideoDelete(_video: VideoView, index: number, ev: Event): Promise<void> {
+    try {
+      ev.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    this.closeRowVideoMenu();
+    if (this.isPatientMode) return;
+    await this.deleteVideoFromGallery(index);
+  }
+
   onHeaderSelectOne() {
     this.closeHeaderMenu();
-    // Enter selection mode to let the user pick one video.
     if (!this.isSelectionMode) this.toggleSelectionMode();
     this.selectedVideos.clear();
-    this.selectOneVideoId = null;
     this.cdr.detectChanges();
   }
 
@@ -275,19 +335,10 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.closeHeaderMenu();
     if (!this.isSelectionMode) this.toggleSelectionMode();
     this.selectedVideos.clear();
-    this.selectOneVideoId = null;
-    this.showSelectOneActionsModal = false;
     this.selectAllVideos();
 
-    // Prompt delete immediately (requested: delete all together).
+    // Prompt delete immediately (delete all together).
     await this.deleteSelectedVideos();
-
-    // If user cancelled, leave clean state (no delete button visible in UI).
-    if (this.isSelectionMode && this.selectedVideos.size > 0) {
-      this.selectedVideos.clear();
-      this.isSelectionMode = false;
-      this.cdr.detectChanges();
-    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
@@ -991,6 +1042,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     // Make close feel instant: hide first, then pause/cleanup next frame.
     this.showReels = false;
     this.showReelsMenu = false;
+    this.openRowMenuVideoId = null;
     this.reelsIsRenaming = false;
     this.reelsRenameValue = '';
     if (this.reelsSnapTimer) {
@@ -1392,75 +1444,44 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   /** Toggle selection mode on/off */
   toggleSelectionMode() {
+    this.openRowMenuVideoId = null;
     this.isSelectionMode = !this.isSelectionMode;
     if (!this.isSelectionMode) {
       this.selectedVideos.clear();
-      this.selectOneVideoId = null;
-      this.showSelectOneActionsModal = false;
     }
     this.cdr.detectChanges();
   }
 
-  /** Toggle selection for a single video */
-  toggleVideoSelection(videoId: string) {
-    // Single-select behavior (requested): only one video at a time.
-    const id = (videoId || '').trim();
-    if (!id) return;
-
-    if (this.selectedVideos.has(id)) {
-      this.selectedVideos.clear();
-      this.selectOneVideoId = null;
-      this.showSelectOneActionsModal = false;
-      this.cdr.detectChanges();
-      return;
-    }
-
-    this.selectedVideos.clear();
-    this.selectedVideos.add(id);
-    this.selectOneVideoId = id;
-    this.showSelectOneActionsModal = true;
-    this.cdr.detectChanges();
-  }
-
-  closeSelectOneActionsModal(): void {
-    this.showSelectOneActionsModal = false;
-    this.cdr.detectChanges();
-  }
-
-  private selectedOneVideo(): { video: VideoView; index: number } | null {
-    const id = (this.selectOneVideoId || '').trim();
-    if (!id) return null;
-    const index = this.videos.findIndex((v) => v.id === id);
-    if (index < 0) return null;
-    return { video: this.videos[index], index };
-  }
-
-  onSelectOneEdit(): void {
-    this.closeSelectOneActionsModal();
-    const sel = this.selectedOneVideo();
-    if (!sel) return;
-    this.editVideo(sel.video);
+  /** Exit multi-select without toggling if already off */
+  cancelSelectionMode(): void {
+    this.openRowMenuVideoId = null;
     this.isSelectionMode = false;
     this.selectedVideos.clear();
-    this.selectOneVideoId = null;
     this.cdr.detectChanges();
   }
 
-  async onSelectOneDelete(): Promise<void> {
-    this.closeSelectOneActionsModal();
-    const sel = this.selectedOneVideo();
-    if (!sel) return;
-    try {
-      await this.deleteVideoFromGallery(sel.index);
-    } finally {
-      this.isSelectionMode = false;
-      this.selectedVideos.clear();
-      this.selectOneVideoId = null;
-      this.cdr.detectChanges();
-    }
+  onSelectionCheckboxChange(ev: CustomEvent, videoId: string): void {
+    const id = (videoId || '').trim();
+    if (!id) return;
+    const checked = !!(ev as any).detail?.checked;
+    if (checked) this.selectedVideos.add(id);
+    else this.selectedVideos.delete(id);
+    this.cdr.detectChanges();
   }
 
-  /** Select all videos */
+  /** Toggle selection for a video (multi-select) */
+  toggleVideoSelection(videoId: string) {
+    const id = (videoId || '').trim();
+    if (!id) return;
+    if (this.selectedVideos.has(id)) {
+      this.selectedVideos.delete(id);
+    } else {
+      this.selectedVideos.add(id);
+    }
+    this.cdr.detectChanges();
+  }
+
+  /** Select all videos in the list (for bulk actions) */
   selectAllVideos() {
     this.videos.forEach(video => {
       this.selectedVideos.add(video.id);

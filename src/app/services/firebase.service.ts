@@ -16,7 +16,7 @@ import {
   updatePassword
 } from '@angular/fire/auth';
 import { Firestore, doc, setDoc, getDoc, addDoc, collection, query, where, orderBy, limit, getDocs, updateDoc, deleteDoc, writeBatch, deleteField } from '@angular/fire/firestore';
-import { onSnapshot, Unsubscribe } from '@firebase/firestore';
+import { onSnapshot, Unsubscribe, type QuerySnapshot, type DocumentData } from '@firebase/firestore';
 import { Storage, ref, uploadBytes, getDownloadURL, deleteObject } from '@angular/fire/storage';
 import { CloudinaryService } from './cloudinary.service';
 import { calculateAge, formatFullName, readPatientDetailsDisplayNameFromLocalStorage } from '../utils/patient-utils';
@@ -35,6 +35,8 @@ export interface TrustedPatientInvite {
   inviteeUserId: string;
   status: TrustedPatientInviteStatus;
   caregiverName?: string;
+  /** Caregiver profile image (denormalized for notifications). */
+  caregiverPhotoUrl?: string;
   patientName?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -59,7 +61,13 @@ export interface PatientFamilyAccessRequest {
   patientId: string;
   requesterUserId: string;
   requesterName?: string;
+  /** Requester profile image (denormalized for notifications). */
+  requesterPhotoUrl?: string;
   patientName?: string;
+  /** Owning caregiver display name (for trusted family UI). */
+  caregiverName?: string;
+  /** Owning caregiver profile image (denormalized for notifications). */
+  caregiverPhotoUrl?: string;
   status: PatientFamilyAccessRequestStatus;
   createdAt?: string;
   updatedAt?: string;
@@ -85,6 +93,23 @@ function readNickname(
   const raw = (src['nickname'] ?? src['nickName'] ?? fb['nickname'] ?? fb['nickName']) as string | undefined;
   const t = (raw || '').trim();
   return t || undefined;
+}
+
+/** ISO string from Firestore string or Timestamp (shared by access-request + invite mappers). */
+function coerceFirestoreIsoDate(v: unknown): string | undefined {
+  if (v == null) return undefined;
+  if (typeof v === 'string') {
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? v : undefined;
+  }
+  if (typeof v === 'object' && typeof (v as { toDate?: () => Date }).toDate === 'function') {
+    try {
+      return (v as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 // ─── Brain game daily streak (localStorage, per caregiver + patient) ────────
@@ -394,16 +419,52 @@ export class FirebaseService {
   }
 
   async findCaregiverProfileUidByContact(contactRaw: string): Promise<string | null> {
-    const authEmail = resolveAuthEmailOrPhone((contactRaw || '').trim());
-    if (!authEmail) return null;
-    const qy = query(
-      collection(this.firestore, 'caregiver'),
-      where('email', '==', authEmail.trim().toLowerCase()),
-      limit(1)
+    const raw = (contactRaw || '').trim();
+    if (!raw) return null;
+
+    const authEmail = resolveAuthEmailOrPhone(raw).trim().toLowerCase();
+    if (authEmail) {
+      const qy = query(
+        collection(this.firestore, 'caregiver'),
+        where('email', '==', authEmail),
+        limit(1)
+      );
+      const snap = await getDocs(qy);
+      if (!snap.empty) return snap.docs[0].id;
+    }
+
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length < 10) return null;
+
+    const variants = new Set<string>();
+    variants.add(raw);
+    variants.add(digits);
+    const last10 = digits.slice(-10);
+    variants.add(last10);
+    variants.add('0' + last10);
+    variants.add('63' + last10);
+    variants.add('+63' + last10);
+    variants.add('+63 ' + last10);
+    if (digits.length >= 11 && digits.startsWith('0')) {
+      variants.add(digits);
+      variants.add('63' + digits.slice(1));
+    }
+    if (digits.length >= 12 && digits.startsWith('63')) {
+      variants.add('0' + digits.slice(2));
+    }
+
+    const phones = [...variants].filter((v) => (v || '').replace(/\D/g, '').length >= 10).slice(0, 15);
+
+    const snaps = await Promise.all(
+      phones.map((phone) =>
+        getDocs(query(collection(this.firestore, 'caregiver'), where('phoneNumber', '==', phone), limit(1)))
+      )
     );
-    const snap = await getDocs(qy);
-    if (snap.empty) return null;
-    return snap.docs[0].id;
+    for (const snap of snaps) {
+      if (!snap.empty) return snap.docs[0].id;
+    }
+
+    return null;
   }
 
   private getPatientId(override?: string): string | null {
@@ -784,6 +845,122 @@ export class FirebaseService {
     return cardId;
   }
 
+  /** Picture-only assets for Memory Recall (not flashcards; no activity rows). Stored per patient under caregiver. */
+  async createMemoryRecallPicture(input: { label: string; src: string }): Promise<string> {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const profile = await this.getUserProfile(user.uid);
+    if (profile?.role === 'patient') {
+      throw new Error('Patients cannot create content');
+    }
+
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId();
+    if (!cgId || !pid) throw new Error('User not authenticated');
+
+    const cardId = `mrpic_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const data = this.sanitizeForFirestore({
+      id: cardId,
+      caregiverId: cgId,
+      patientId: pid,
+      kind: 'memory-recall-picture',
+      label: (input.label || '').trim(),
+      src: input.src,
+      createdAt: Date.now(),
+    });
+
+    await setDoc(doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'memoryRecallPictures', cardId), data);
+    return cardId;
+  }
+
+  async updateMemoryRecallPicture(cardId: string, updates: Partial<{ label: string; src: string }>): Promise<void> {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const profile = await this.getUserProfile(user.uid);
+    if (profile?.role === 'patient') {
+      throw new Error('Patients cannot update content');
+    }
+
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId();
+    if (!cgId || !pid) throw new Error('User not authenticated');
+
+    const patch: Record<string, unknown> = {};
+    if (typeof updates.label === 'string') patch['label'] = updates.label.trim();
+    if (typeof updates.src === 'string') patch['src'] = updates.src;
+    if (!Object.keys(patch).length) return;
+
+    await updateDoc(
+      doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'memoryRecallPictures', cardId),
+      this.sanitizeForFirestore(patch) as any
+    );
+    try {
+      window.dispatchEvent(new CustomEvent('memory-recall-picture-updated', { detail: { cardId } }));
+    } catch {}
+  }
+
+  async deleteMemoryRecallPicture(cardId: string): Promise<void> {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const profile = await this.getUserProfile(user.uid);
+    if (profile?.role === 'patient') {
+      throw new Error('Patients cannot delete content');
+    }
+
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId();
+    if (!cgId || !pid) throw new Error('User not authenticated');
+
+    await deleteDoc(doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'memoryRecallPictures', cardId));
+    try {
+      window.dispatchEvent(new CustomEvent('memory-recall-picture-deleted', { detail: { cardId } }));
+    } catch {}
+  }
+
+  async getMemoryRecallPicturesOnce(): Promise<Array<{ id: string; label: string; src: string; createdAt: number }>> {
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId();
+    if (!cgId || !pid) return [];
+
+    try {
+      const snapshot = await getDocs(
+        query(
+          collection(this.firestore, 'caregiver', cgId, 'patients', pid, 'memoryRecallPictures'),
+          orderBy('createdAt', 'desc')
+        )
+      );
+      return snapshot.docs
+        .map(d => {
+          const x = d.data() as any;
+          return {
+            id: (x?.id as string) || d.id,
+            label: (x?.label as string) || 'Picture',
+            src: (x?.src as string) || '',
+            createdAt: Number(x?.createdAt) || 0,
+          };
+        })
+        .filter(p => !!p.src);
+    } catch (e) {
+      console.warn('getMemoryRecallPicturesOnce error:', e);
+      return [];
+    }
+  }
+
+  /** Local cache key for Memory Recall custom pictures (per login user + selected patient). */
+  memoryRecallPicturesLocalStorageKey(): string {
+    try {
+      const user = this.getCurrentUser();
+      const uid = user ? user.uid : localStorage.getItem('userId') || 'anon';
+      const patientId = (this.getPatientId() || uid || '').toString().trim() || uid;
+      return `alala_memory_recall_pictures_v1_${uid}_${patientId}`;
+    } catch {
+      return 'alala_memory_recall_pictures_v1_fallback';
+    }
+  }
+
   
   subscribeToFlashcards(onChange: (cards: any[]) => void): Unsubscribe {
     const uid = this.getCurrentUser()?.uid || localStorage.getItem('userId') || '';
@@ -838,10 +1015,15 @@ export class FirebaseService {
   subscribeToGameFlashcards(onChange: (cards: Array<{ id: string; label: string; image: string; category: string; audio?: string; duration?: number; createdAt?: number }>) => void): Unsubscribe {
     let uid = this.getCurrentUser()?.uid || localStorage.getItem('userId') || '';
     if (!uid) { console.warn('subscribeToGameFlashcards: no UID available yet; will no-op.'); return () => {}; }
-    const cats: Array<'people' | 'places' | 'objects'> = ['people','places','objects'];
+    const cats: Array<'people' | 'places' | 'objects' | 'custom-category'> = ['people','places','objects','custom-category'];
     const unsubs: Unsubscribe[] = [];
     const latest: Record<string, any[]> = {};
+    for (const c of cats) {
+      latest[c] = [];
+    }
+    const bucketsReady = new Set<string>();
     const emit = () => {
+      if (bucketsReady.size < cats.length) return;
       const mergedRaw: any[] = [];
       for (const arr of Object.values(latest)) {
         mergedRaw.push(...arr);
@@ -853,13 +1035,21 @@ export class FirebaseService {
           image: d.src || d.image,
           audio: d.audio || undefined,
           duration: d.duration || 0,
-          category: (d.category || '').toString(),
+          // Card docs often omit `category`; collection path is authoritative (matches getGameFlashcardsOnce).
+          category: ((d.category || '') as string).trim() || (d._bucket as string) || '',
+          categoryId: d.categoryId,
           createdAt: d.createdAt,
         }))
         .filter((c: { label?: string; image?: string }) => !!c.label && !!c.image);
       const seen = new Set<string>();
-      const unique = merged.filter((c: { category: string; label: string; image: string }) => {
-        const k = `${c.category}::${c.label.toLowerCase()}::${c.image}`;
+      const unique = merged.filter((c: { id?: string; category: string; label: string; image: string }) => {
+        const id = String(c.id || '').trim();
+        if (id) {
+          if (seen.has(`id:${id}`)) return false;
+          seen.add(`id:${id}`);
+          return true;
+        }
+        const k = `${c.category}::${(c.label || '').toLowerCase()}::${c.image}`;
         if (seen.has(k)) return false;
         seen.add(k);
         return true;
@@ -878,10 +1068,21 @@ export class FirebaseService {
       const u1 = onSnapshot(qStructured, (snap) => {
         latest[cat] = snap.docs.map(d => {
           const data = d.data() as any;
-          return { ...data, id: data?.id || d.id };
+          return {
+            ...data,
+            id: data?.id || d.id,
+            _bucket: cat,
+            category: (data?.category && String(data.category).trim()) || cat,
+          };
         });
+        bucketsReady.add(cat);
         emit();
-      }, (err) => { console.warn('structured snapshot error', err); });
+      }, (err) => {
+        console.warn('structured snapshot error', cat, err);
+        latest[cat] = [];
+        bucketsReady.add(cat);
+        emit();
+      });
       unsubs.push(u1);
     }
     return () => { unsubs.forEach(u => { try { u(); } catch {} }); };
@@ -3393,7 +3594,11 @@ export class FirebaseService {
     return patientData as any;
   }
 
-  private async getPatientsForFamilyMember(): Promise<
+  /**
+   * Patients the signed-in user can open via an active `patientAccessGrants` row (`familyMemberId` is grantee uid).
+   * Used for trusted family and for secondary caregivers invited or approved onto another caregiver’s patient.
+   */
+  private async loadPatientsFromActiveAccessGrantsForUid(uid: string): Promise<
     Array<{
       id: string;
       name?: string;
@@ -3406,16 +3611,23 @@ export class FirebaseService {
       ownerCaregiverId?: string;
     }>
   > {
-    const uid = this.getCaregiverId();
-    if (!uid) throw new Error('User not authenticated');
-
     const qy = query(
       collection(this.firestore, 'patientAccessGrants'),
       where('familyMemberId', '==', uid),
       where('status', '==', 'active')
     );
     const snap = await getDocs(qy);
-    const patients: Array<any> = [];
+    const patients: Array<{
+      id: string;
+      name?: string;
+      nickname?: string;
+      photo?: string;
+      age?: number;
+      gender?: string;
+      dateOfBirth?: string;
+      createdAt?: string;
+      ownerCaregiverId?: string;
+    }> = [];
 
     for (const grantDoc of snap.docs) {
       const g = grantDoc.data() as { caregiverId?: string; patientId?: string };
@@ -3433,6 +3645,65 @@ export class FirebaseService {
     return patients;
   }
 
+  private mergeOwnPatientsWithCrossCaregiverGrantPatients<
+    T extends { id: string; ownerCaregiverId?: string }
+  >(own: T[], fromGrants: T[], selfCaregiverId: string): T[] {
+    const keyOf = (p: T) => `${String(p.ownerCaregiverId || selfCaregiverId).trim()}__${String(p.id || '').trim()}`;
+    const seen = new Set(own.map(keyOf));
+    const out = [...own];
+    for (const s of fromGrants) {
+      const owner = String(s.ownerCaregiverId || '').trim();
+      if (!owner || owner === selfCaregiverId) continue;
+      const k = keyOf(s);
+      if (!seen.has(k)) {
+        out.push(s);
+        seen.add(k);
+      }
+    }
+    return out;
+  }
+
+  private async getPatientsForFamilyMember(): Promise<
+    Array<{
+      id: string;
+      name?: string;
+      nickname?: string;
+      photo?: string;
+      age?: number;
+      gender?: string;
+      dateOfBirth?: string;
+      createdAt?: string;
+      ownerCaregiverId?: string;
+    }>
+  > {
+    const uid = this.getCaregiverId();
+    if (!uid) throw new Error('User not authenticated');
+    return this.loadPatientsFromActiveAccessGrantsForUid(uid);
+  }
+
+  private mapTrustedPatientInviteDoc(d: { id: string; data: () => Record<string, unknown> }): TrustedPatientInvite {
+    const x = d.data() as Record<string, unknown>;
+    const st = String(x['status'] || '').trim().toLowerCase();
+    const status: TrustedPatientInviteStatus =
+      st === 'accepted' || st === 'declined' || st === 'pending' ? st : 'pending';
+    const cn = x['caregiverName'];
+    const pn = x['patientName'];
+    const cph = x['caregiverPhotoUrl'];
+    return {
+      id: d.id,
+      caregiverId: String(x['caregiverId'] || ''),
+      patientId: String(x['patientId'] || ''),
+      inviteeUserId: String(x['inviteeUserId'] || ''),
+      status,
+      caregiverName: typeof cn === 'string' && cn.trim() ? cn.trim() : undefined,
+      caregiverPhotoUrl:
+        typeof cph === 'string' && cph.trim() ? cph.trim() : undefined,
+      patientName: typeof pn === 'string' && pn.trim() ? pn.trim() : undefined,
+      createdAt: coerceFirestoreIsoDate(x['createdAt']),
+      updatedAt: coerceFirestoreIsoDate(x['updatedAt'])
+    };
+  }
+
   async listPendingTrustedPatientInvites(): Promise<TrustedPatientInvite[]> {
     const uid = this.getCaregiverId();
     if (!uid) throw new Error('User not authenticated');
@@ -3443,20 +3714,7 @@ export class FirebaseService {
       where('status', '==', 'pending')
     );
     const snap = await getDocs(qy);
-    return snap.docs.map((d) => {
-      const x = d.data() as Record<string, unknown>;
-      return {
-        id: d.id,
-        caregiverId: x['caregiverId'],
-        patientId: x['patientId'],
-        inviteeUserId: x['inviteeUserId'],
-        status: x['status'],
-        caregiverName: x['caregiverName'] as string | undefined,
-        patientName: x['patientName'] as string | undefined,
-        createdAt: x['createdAt'] as string | undefined,
-        updatedAt: x['updatedAt'] as string | undefined
-      } as TrustedPatientInvite;
-    });
+    return snap.docs.map((d) => this.mapTrustedPatientInviteDoc(d));
   }
 
   /** Pending invites you sent for a specific patient (caregiver dashboard / settings). */
@@ -3473,19 +3731,51 @@ export class FirebaseService {
       where('status', '==', 'pending')
     );
     const snap = await getDocs(qy);
-    return snap.docs.map((d) => {
-      const x = d.data() as Record<string, unknown>;
-      return {
-        id: d.id,
-        caregiverId: x['caregiverId'],
-        patientId: x['patientId'],
-        inviteeUserId: x['inviteeUserId'],
-        status: x['status'],
-        caregiverName: x['caregiverName'] as string | undefined,
-        patientName: x['patientName'] as string | undefined,
-        createdAt: x['createdAt'] as string | undefined,
-        updatedAt: x['updatedAt'] as string | undefined
-      } as TrustedPatientInvite;
+    return snap.docs.map((d) => this.mapTrustedPatientInviteDoc(d));
+  }
+
+  /** Accepted or declined caregiver invitations for the signed-in trusted family account. */
+  async listMyTrustedPatientInvitesHistory(limitCount = 40): Promise<TrustedPatientInvite[]> {
+    const uid = this.getCaregiverId();
+    if (!uid) throw new Error('User not authenticated');
+    const fetchCap = Math.min(120, Math.max(60, limitCount * 3));
+    const qy = query(
+      collection(this.firestore, 'trustedPatientInvites'),
+      where('inviteeUserId', '==', uid),
+      limit(fetchCap)
+    );
+    const snap = await getDocs(qy);
+    const rows = snap.docs.map((d) => this.mapTrustedPatientInviteDoc(d));
+    const done = rows.filter((r) => r.status === 'accepted' || r.status === 'declined');
+    done.sort((a, b) => {
+      const ta = Date.parse(String(a.updatedAt || a.createdAt || '')) || 0;
+      const tb = Date.parse(String(b.updatedAt || b.createdAt || '')) || 0;
+      return tb - ta;
+    });
+    return done.slice(0, limitCount);
+  }
+
+  /** Live pending caregiver→trusted-family invitations for the signed-in invitee. */
+  subscribePendingTrustedPatientInvites(onChange: (rows: TrustedPatientInvite[]) => void): Unsubscribe {
+    const uid = this.getCaregiverId();
+    if (!uid) {
+      return () => {};
+    }
+    return runInInjectionContext(this.injector, () => {
+      const qy = query(
+        collection(this.firestore, 'trustedPatientInvites'),
+        where('inviteeUserId', '==', uid),
+        where('status', '==', 'pending'),
+        limit(40)
+      );
+      return onSnapshot(
+        qy,
+        (snap) => {
+          const rows = snap.docs.map((d) => this.mapTrustedPatientInviteDoc(d));
+          onChange(rows);
+        },
+        (err) => console.warn('subscribePendingTrustedPatientInvites:', err)
+      );
     });
   }
 
@@ -3572,10 +3862,17 @@ export class FirebaseService {
       limit(1)
     );
     const dup = await getDocs(dupQ);
-    if (!dup.empty) throw new Error('An invitation is already pending for this person.');
+    if (!dup.empty) {
+      throw new Error(
+        'An invitation is already pending for this person. They should open My Patients → Notifications (bell). ' +
+          'If nothing appears, cancel the pending invite in Settings → Contacts (or wait a moment after login), then send again.'
+      );
+    }
 
     const cgProfile = await this.getUserProfile(caregiverId);
     const patientLabel = await this.getSelectedPatientDisplayNameForCaregiverPatient(caregiverId, pid);
+    const caregiverPhoto =
+      typeof cgProfile?.photo === 'string' && cgProfile.photo.trim() ? cgProfile.photo.trim() : undefined;
 
     await addDoc(collection(this.firestore, 'trustedPatientInvites'), {
       caregiverId,
@@ -3583,9 +3880,36 @@ export class FirebaseService {
       inviteeUserId: inviteeUid,
       status: 'pending',
       caregiverName: cgProfile?.name || cgProfile?.firstName || '',
+      caregiverPhotoUrl: caregiverPhoto,
       patientName: patientLabel,
       createdAt: new Date().toISOString()
     });
+  }
+
+  /**
+   * Caregiver removes a pending trusted-family email invite (e.g. wrong contact or stuck state).
+   * Invite must belong to this caregiver and be `pending`.
+   */
+  async cancelPendingTrustedPatientInviteAsCaregiver(inviteId: string): Promise<void> {
+    if (!(await this.isPrimaryCaregiverAccount())) {
+      throw new Error('Only the caregiver can cancel invitations.');
+    }
+    const caregiverId = this.getCaregiverId();
+    if (!caregiverId) throw new Error('User not authenticated');
+    const id = (inviteId || '').trim();
+    if (!id) throw new Error('Invite is required');
+
+    const ref = doc(this.firestore, 'trustedPatientInvites', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Invitation not found.');
+    const d = snap.data() as Record<string, unknown>;
+    if (String(d['caregiverId'] || '') !== caregiverId) {
+      throw new Error('You can’t cancel this invitation.');
+    }
+    if (String(d['status'] || '') !== 'pending') {
+      throw new Error('This invitation is no longer pending.');
+    }
+    await deleteDoc(ref);
   }
 
   private async getSelectedPatientDisplayNameForCaregiverPatient(
@@ -3655,18 +3979,82 @@ export class FirebaseService {
     await updateDoc(inviteRef, { status: 'declined', updatedAt: new Date().toISOString() });
   }
 
+  /**
+   * Removes a trusted-patient invite when the signed-in user is the caregiver or invitee.
+   * Firestore rules allow delete for both parties.
+   */
+  async deleteTrustedPatientInviteIfPermitted(inviteId: string): Promise<void> {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('User not authenticated');
+    const id = (inviteId || '').trim();
+    if (!id) throw new Error('Invitation is required');
+    const inviteRef = doc(this.firestore, 'trustedPatientInvites', id);
+    const inviteSnap = await getDoc(inviteRef);
+    if (!inviteSnap.exists()) return;
+    const d = inviteSnap.data() as Record<string, unknown>;
+    const cg = String(d['caregiverId'] || '');
+    const inv = String(d['inviteeUserId'] || '');
+    if (cg !== user.uid && inv !== user.uid) {
+      throw new Error('You can’t remove this invitation.');
+    }
+    await deleteDoc(inviteRef);
+  }
+
+  /**
+   * Deletes a join-code / family access request when the user is caregiver or requester.
+   */
+  async deletePatientFamilyAccessRequestIfPermitted(requestId: string): Promise<void> {
+    const uid = this.getCaregiverId();
+    if (!uid) throw new Error('User not authenticated');
+    const id = (requestId || '').trim();
+    if (!id) throw new Error('Request is required');
+    const ref = doc(this.firestore, 'patientFamilyAccessRequests', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const d = snap.data() as Record<string, unknown>;
+    const cg = String(d['caregiverId'] || '');
+    const rq = String(d['requesterUserId'] || '');
+    if (cg !== uid && rq !== uid) {
+      throw new Error('You can’t remove this request.');
+    }
+    await deleteDoc(ref);
+  }
+
+  private normalizePatientFamilyAccessRequestStatus(v: unknown): PatientFamilyAccessRequestStatus {
+    const s = String(v || '').trim().toLowerCase();
+    if (s === 'approved' || s === 'rejected' || s === 'pending') return s;
+    if (s === 'declined' || s === 'denied') return 'rejected';
+    return 'pending';
+  }
+
+  private sortPatientFamilyAccessRequestsNewestFirst(rows: PatientFamilyAccessRequest[]): PatientFamilyAccessRequest[] {
+    return [...rows].sort((a, b) => {
+      const ta = Date.parse(String(a.updatedAt || a.createdAt || '')) || 0;
+      const tb = Date.parse(String(b.updatedAt || b.createdAt || '')) || 0;
+      return tb - ta;
+    });
+  }
+
   private mapPatientFamilyAccessRequestDoc(d: { id: string; data: () => Record<string, unknown> }): PatientFamilyAccessRequest {
     const x = d.data() || {};
+    const cgNameRaw = x['caregiverName'];
+    const rqPh = x['requesterPhotoUrl'];
+    const cgPh = x['caregiverPhotoUrl'];
     return {
       id: d.id,
       caregiverId: String(x['caregiverId'] || ''),
       patientId: String(x['patientId'] || ''),
       requesterUserId: String(x['requesterUserId'] || ''),
       requesterName: x['requesterName'] as string | undefined,
+      requesterPhotoUrl:
+        typeof rqPh === 'string' && rqPh.trim() ? rqPh.trim() : undefined,
       patientName: x['patientName'] as string | undefined,
-      status: x['status'] as PatientFamilyAccessRequestStatus,
-      createdAt: x['createdAt'] as string | undefined,
-      updatedAt: x['updatedAt'] as string | undefined
+      caregiverName: typeof cgNameRaw === 'string' && cgNameRaw.trim() ? cgNameRaw.trim() : undefined,
+      caregiverPhotoUrl:
+        typeof cgPh === 'string' && cgPh.trim() ? cgPh.trim() : undefined,
+      status: this.normalizePatientFamilyAccessRequestStatus(x['status']),
+      createdAt: coerceFirestoreIsoDate(x['createdAt']),
+      updatedAt: coerceFirestoreIsoDate(x['updatedAt'])
     };
   }
 
@@ -3742,13 +4130,14 @@ export class FirebaseService {
     await this.assignPatientJoinCodeForPatient(cg, pid);
   }
 
-  /** Trusted family: submit an access request using the patient’s join code (caregiver must approve). */
+  /** Request shared access using the patient’s join code (caregiver must approve). Caregivers and trusted family use the same flow. */
   async submitPatientAccessRequestByJoinCode(codeRaw: string): Promise<void> {
     const requester = this.getCurrentUser();
     if (!requester) throw new Error('User not authenticated');
     const profile = await this.getUserProfile(requester.uid);
-    if (profile?.role !== 'family_member') {
-      throw new Error('Only trusted family accounts can request access with a patient code.');
+    const role = profile?.role;
+    if (role === 'patient') {
+      throw new Error('Patient accounts cannot request shared access with a patient code.');
     }
 
     const key = normalizePatientJoinCodeKey(codeRaw || '');
@@ -3793,9 +4182,31 @@ export class FirebaseService {
       throw new Error('You already have a pending request for this patient.');
     }
 
-    const requesterName =
-      (profile?.name || profile?.firstName || requester.displayName || requester.email || 'A family member').trim();
+    const requesterName = (
+      profile?.name ||
+      profile?.firstName ||
+      requester.displayName ||
+      requester.email ||
+      (role === 'family_member' ? 'A family member' : 'A caregiver')
+    ).trim();
     const patientName = await this.getSelectedPatientDisplayNameForCaregiverPatient(caregiverId, patientId);
+    let caregiverName = '';
+    let caregiverPhoto: string | undefined;
+    try {
+      const cgProf = await this.getUserProfile(caregiverId);
+      caregiverName = String(
+        (cgProf as { caregiverInfo?: { name?: string } } | null)?.caregiverInfo?.name ||
+          cgProf?.name ||
+          cgProf?.firstName ||
+          ''
+      ).trim();
+      caregiverPhoto =
+        typeof cgProf?.photo === 'string' && cgProf.photo.trim() ? cgProf.photo.trim() : undefined;
+    } catch {
+      caregiverName = '';
+    }
+    const requesterPhoto =
+      typeof profile?.photo === 'string' && profile.photo.trim() ? profile.photo.trim() : undefined;
     const ts = new Date().toISOString();
 
     await addDoc(collection(this.firestore, 'patientFamilyAccessRequests'), {
@@ -3803,7 +4214,10 @@ export class FirebaseService {
       patientId,
       requesterUserId: requester.uid,
       requesterName,
+      requesterPhotoUrl: requesterPhoto,
       patientName,
+      caregiverName: caregiverName || undefined,
+      caregiverPhotoUrl: caregiverPhoto,
       status: 'pending',
       createdAt: ts,
       source: 'join_code'
@@ -3819,10 +4233,11 @@ export class FirebaseService {
       collection(this.firestore, 'patientFamilyAccessRequests'),
       where('caregiverId', '==', caregiverId),
       where('status', '==', 'pending'),
-      orderBy('createdAt', 'desc')
+      limit(50)
     );
     const snap = await getDocs(qy);
-    return snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+    const rows = snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+    return this.sortPatientFamilyAccessRequestsNewestFirst(rows);
   }
 
   async listPatientFamilyAccessRequestHistoryForCaregiver(limitCount = 40): Promise<PatientFamilyAccessRequest[]> {
@@ -3830,28 +4245,31 @@ export class FirebaseService {
     const caregiverId = this.getCaregiverId();
     if (!caregiverId) throw new Error('User not authenticated');
 
+    // Single-field equality + limit avoids composite-index requirements; sort client-side.
+    const fetchCap = Math.min(200, Math.max(80, limitCount * 4));
     const qy = query(
       collection(this.firestore, 'patientFamilyAccessRequests'),
       where('caregiverId', '==', caregiverId),
-      orderBy('createdAt', 'desc'),
-      limit(limitCount)
+      limit(fetchCap)
     );
     const snap = await getDocs(qy);
-    return snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+    const rows = snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+    return this.sortPatientFamilyAccessRequestsNewestFirst(rows).slice(0, limitCount);
   }
 
   async listMyPatientFamilyAccessRequestsAsRequester(limitCount = 40): Promise<PatientFamilyAccessRequest[]> {
     const uid = this.getCaregiverId();
     if (!uid) throw new Error('User not authenticated');
 
+    const fetchCap = Math.min(200, Math.max(80, limitCount * 4));
     const qy = query(
       collection(this.firestore, 'patientFamilyAccessRequests'),
       where('requesterUserId', '==', uid),
-      orderBy('createdAt', 'desc'),
-      limit(limitCount)
+      limit(fetchCap)
     );
     const snap = await getDocs(qy);
-    return snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+    const rows = snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+    return this.sortPatientFamilyAccessRequestsNewestFirst(rows).slice(0, limitCount);
   }
 
   async approvePatientFamilyAccessRequest(requestId: string): Promise<void> {
@@ -3903,13 +4321,13 @@ export class FirebaseService {
     await updateDoc(reqRef, { status: 'rejected', updatedAt: new Date().toISOString() });
   }
 
-  /** Trusted family removes their own active access grant to a patient (cannot delete the patient record). */
+  /** Remove the signed-in user’s active shared access grant (trusted family or another caregiver). Does not change patient records. */
   async revokeMyPatientAccessGrant(caregiverId: string, patientId: string): Promise<void> {
     const uid = this.getCaregiverId();
     if (!uid) throw new Error('User not authenticated');
     const profile = await this.getUserProfile(uid);
-    if (profile?.role !== 'family_member') {
-      throw new Error('Only trusted family accounts can remove shared access here.');
+    if (profile?.role === 'patient') {
+      throw new Error('Patient accounts cannot remove shared access here.');
     }
     const cg = (caregiverId || '').trim();
     const pid = (patientId || '').trim();
@@ -3969,14 +4387,15 @@ export class FirebaseService {
     const qy = query(
       collection(this.firestore, 'patientFamilyAccessRequests'),
       where('requesterUserId', '==', uid),
-      orderBy('createdAt', 'desc'),
-      limit(30)
+      limit(50)
     );
     let first = true;
     return onSnapshot(
       qy,
       (snap) => {
-        const rows = snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d));
+        const rows = this.sortPatientFamilyAccessRequestsNewestFirst(
+          snap.docs.map((d) => this.mapPatientFamilyAccessRequestDoc(d))
+        );
         onRows(rows);
         if (first) {
           first = false;
@@ -4068,7 +4487,13 @@ export class FirebaseService {
         console.warn('ensurePatientJoinCodeIfAbsent:', e)
       );
 
-      return patients;
+      try {
+        const fromGrants = await this.loadPatientsFromActiveAccessGrantsForUid(uid);
+        return this.mergeOwnPatientsWithCrossCaregiverGrantPatients(patients, fromGrants, cgId);
+      } catch (e) {
+        console.warn('merge grant patients into caregiver list:', e);
+        return patients;
+      }
     } catch (error) {
       console.error('Error getting patients:', error);
       throw error;
@@ -4238,8 +4663,13 @@ export class FirebaseService {
 
       const cgId = uid;
       const patientsRef = collection(this.firestore, 'caregiver', cgId, 'patients');
+      const grantsQy = query(
+        collection(this.firestore, 'patientAccessGrants'),
+        where('familyMemberId', '==', uid),
+        where('status', '==', 'active')
+      );
 
-      innerUnsub = onSnapshot(patientsRef, async (snapshot) => {
+      const buildOwnPatientsFromSnapshot = async (snapshot: QuerySnapshot<DocumentData>) => {
         const patients: Array<{
           id: string;
           name?: string;
@@ -4288,8 +4718,40 @@ export class FirebaseService {
           console.warn('Error checking own patientInfo:', err);
         }
 
-        onChange(patients);
+        return patients;
+      };
+
+      const emitMerged = async (snapshot: QuerySnapshot<DocumentData>) => {
+        if (cancelled) return;
+        try {
+          const own = await buildOwnPatientsFromSnapshot(snapshot);
+          const fromGrants = await this.loadPatientsFromActiveAccessGrantsForUid(uid);
+          onChange(this.mergeOwnPatientsWithCrossCaregiverGrantPatients(own, fromGrants, cgId));
+        } catch (e) {
+          console.warn('subscribeToPatients (caregiver merge):', e);
+        }
+      };
+
+      let unsubPatients: Unsubscribe | null = null;
+      let unsubGrants: Unsubscribe | null = null;
+      unsubPatients = onSnapshot(patientsRef, (snap) => {
+        void emitMerged(snap);
       });
+      unsubGrants = onSnapshot(grantsQy, () => {
+        void getDocs(patientsRef).then((snap) => emitMerged(snap));
+      });
+      innerUnsub = () => {
+        try {
+          unsubPatients?.();
+        } catch {
+          /* ignore */
+        }
+        try {
+          unsubGrants?.();
+        } catch {
+          /* ignore */
+        }
+      };
     });
 
     return () => {

@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, NgZone, ViewChild, ElementRef } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController } from '@ionic/angular';
 import { FirebaseService, PATIENT_OWNER_CAREGIVER_LS_KEY } from '../../services/firebase.service';
 import { Location } from '@angular/common';
@@ -58,7 +58,8 @@ export class PlacesPage implements OnInit, OnDestroy {
   private flashcardsUnsub?: Unsubscribe;
 
   constructor(
-    private router: Router, 
+    private router: Router,
+    private route: ActivatedRoute,
     private alertCtrl: AlertController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
@@ -120,6 +121,7 @@ export class PlacesPage implements OnInit, OnDestroy {
       const idx = Math.min(this.currentIndex, this.placeCards.length - 1);
       this.setCard(idx);
     }
+    this.applyFocusCardFromQuery();
   }
 
   ngOnDestroy() {
@@ -465,62 +467,58 @@ export class PlacesPage implements OnInit, OnDestroy {
     } catch {}
   }
 
+  private applyFocusCardFromQuery(): void {
+    const id = this.route.snapshot.queryParamMap.get('focusCard');
+    if (!id || !this.placeCards.length) return;
+    const idx = this.placeCards.findIndex(c => c.id === id);
+    if (idx >= 0) {
+      this.setCard(idx);
+    }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { focusCard: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   private attachFlashcardsSubscription() {
     try {
       this.flashcardsUnsub?.();
-      
-      
+
       const user = this.firebaseService.getCurrentUser();
-      
-      
+
       if (!user) {
         console.warn(' Places page: No authenticated user, cannot load flashcards');
         return;
       }
-      
-      
+
       this.flashcardsUnsub = this.firebaseService.subscribeToGameFlashcards((all: any[]) => {
-        
-        
-        
-        const places = (all || []).filter((c: any) => (c?.category || '').toLowerCase() === 'places');
-        
-        
-        
-        const seen = new Set<string>();
-        const mapped = places
-          .map((c: any) => ({
-            id: c.id,
-            label: c.label,
-            image: c.src || c.image,
-            audio: c.audio || undefined,
-            duration: Number(c.duration || 0)
-          }))
-          .filter((c: any) => {
-            const key = `${(c.label||'').toLowerCase()}::${c.image||''}`;
-            if (seen.has(key)) return false; seen.add(key); return true;
-          });
-        
-        
-        
-        
-        if (mapped.length > 0) {
-          
-          
+        this.ngZone.run(() => {
+          const places = (all || []).filter((c: any) => (c?.category || '').toLowerCase() === 'places');
+
+          const seen = new Set<string>();
+          const mapped = places
+            .map((c: any) => ({
+              id: c.id,
+              label: c.label,
+              image: c.src || c.image,
+              audio: c.audio || undefined,
+              duration: Number(c.duration || 0),
+            }))
+            .filter((c: any) => {
+              const key = c.id ? String(c.id) : `${(c.label || '').toLowerCase()}::${c.image || ''}`;
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+
           this.saveCards(mapped);
-          
           this.placeCards = mapped;
           if (this.placeCards.length > 0 && !this.currentCard) this.setCard(0);
-          
-          
-        } else {
-          
-          
-          if (this.placeCards.length === 0) {
-            this.placeCards = this.getCards();
-            if (this.placeCards.length > 0 && !this.currentCard) this.setCard(0);
-          }
-        }
+          this.applyFocusCardFromQuery();
+          this.cdr.markForCheck();
+        });
       });
     } catch (e) {
       console.error('Failed to attach flashcards subscription:', e);

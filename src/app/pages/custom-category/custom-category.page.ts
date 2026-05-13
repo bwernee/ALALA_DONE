@@ -138,10 +138,11 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
     }
 
     await this.loadDisplayCards();
+    this.applyFocusCardFromQuery();
   }
 
   ionViewWillEnter() {
-    this.loadDisplayCards();
+    void this.loadDisplayCards().then(() => this.applyFocusCardFromQuery());
   }
 
   ngOnDestroy() {
@@ -225,6 +226,21 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
       this.currentCard = null;
       this.stopAudio();
     }
+  }
+
+  private applyFocusCardFromQuery(): void {
+    const id = this.route.snapshot.queryParamMap.get('focusCard');
+    if (!id || !this.displayCards.length) return;
+    const idx = this.displayCards.findIndex(c => c.id === id);
+    if (idx >= 0) {
+      this.setCard(idx);
+    }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { focusCard: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   private getRawCards(): RawFlashcard[] {

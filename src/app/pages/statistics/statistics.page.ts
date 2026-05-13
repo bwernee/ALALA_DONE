@@ -708,12 +708,12 @@ export class StatisticsPage implements OnInit {
 
   get summaryStartLabel(): string {
     const d = this.getRangeStartDate();
-    return d ? this.formatSummaryDate(d) : '—';
+    return d ? this.formatSummaryDate(d) : 'None';
   }
 
   get summaryEndLabel(): string {
     const d = this.getRangeEndDate();
-    return d ? this.formatSummaryDate(d) : '—';
+    return d ? this.formatSummaryDate(d) : 'None';
   }
 
   navigateCalendarMonth(delta: number): void {

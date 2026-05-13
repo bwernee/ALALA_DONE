@@ -12,7 +12,7 @@
       <div gh-center>
         <div class="app-header__body">
           <h1 class="app-header__title">Patient Profile</h1>
-          <p class="app-header__subtitle">Your magical memory companion</p>
+          <p class="app-header__subtitle">The heart of their profile</p>
         </div>
       </div>
       <div gh-right class="profile-header-actions" *ngIf="!isPatientMode">
@@ -35,7 +35,7 @@
           </div>
           <div class="header-text">
             <h2>Patient access code</h2>
-            <p>Share with trusted family so they can request access. This code cannot be changed.</p>
+            <p>Share with family you trust so they can ask to join. You can’t change this code.</p>
           </div>
         </div>
       </div>
@@ -56,9 +56,9 @@
           </div>
           <div class="header-text">
             <h2>Patient Information</h2>
-            <p *ngIf="!(isEditingPatient && !isPatientMode)">Essential patient details</p>
+            <p *ngIf="!(isEditingPatient && !isPatientMode)">Name, photo, and details</p>
             <p *ngIf="isEditingPatient && !isPatientMode" class="header-text__hint">
-              Profile photo is optional. Fields below show this patient’s saved details.
+              Photo is optional. What you save shows below.
             </p>
           </div>
         </div>
@@ -209,7 +209,7 @@
         
         <div class="detail-item" *ngIf="showPatientInfoPlaceholder()">
           <div class="detail-content">
-            <span class="detail-value detail-value--muted">Patient information will be displayed here once available.</span>
+            <span class="detail-value detail-value--muted">Nothing to show yet.</span>
           </div>
         </div>
       </div>
@@ -224,7 +224,7 @@
           </div>
           <div class="header-text">
             <h2>Caregiver Information</h2>
-            <p>Primary caregiver details</p>
+            <p>Who looks after this patient</p>
           </div>
         </div>
       </div>
@@ -236,7 +236,7 @@
           </div>
           <div class="detail-content">
             <span class="detail-label">Full Name</span>
-            <span class="detail-value">{{ caregiverInfo.name || '—' }}</span>
+            <span class="detail-value">{{ caregiverInfo.name || 'None' }}</span>
           </div>
         </div>
 
@@ -246,7 +246,7 @@
           </div>
           <div class="detail-content">
             <span class="detail-label">Phone Number</span>
-            <span class="detail-value">{{ caregiverInfo.phone || '—' }}</span>
+            <span class="detail-value">{{ caregiverInfo.phone || 'None' }}</span>
           </div>
         </div>
 
@@ -257,7 +257,7 @@
           <div class="detail-content">
             <span class="detail-label">Email Address</span>
             <span class="detail-value">{{
-              caregiverInfo.email && caregiverInfo.email !== 'No email provided' ? caregiverInfo.email : '—'
+              caregiverInfo.email && caregiverInfo.email !== 'No email provided' ? caregiverInfo.email : 'None'
             }}</span>
           </div>
         </div>
@@ -315,7 +315,7 @@
       <span class="nav-label">Settings</span>
     </div>
 
-    <div class="nav-item" routerLink="/patients-dashboard">
+    <div class="nav-item" (click)="patientFooterNav.goToPatientsDashboardFromFooter()">
       <div class="nav-icon">
         <ion-icon name="people-outline"></ion-icon>
       </div>
