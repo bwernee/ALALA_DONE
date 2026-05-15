@@ -48,6 +48,15 @@
             (click)="selectGameTab('silhouettes')">
             Guess the Silhouettes
           </button>
+          <button
+            type="button"
+            role="tab"
+            class="stats-game-tab"
+            [class.is-active]="selectedGameTab === 'memory-flip'"
+            [attr.aria-selected]="selectedGameTab === 'memory-flip'"
+            (click)="selectGameTab('memory-flip')">
+            Memory Flip
+          </button>
         </div>
       </div>
 
@@ -167,7 +176,7 @@
           <div
             class="brain-score-gauge"
             role="img"
-            [attr.aria-label]="(selectedGameTab === 'memory-recall' ? 'Delayed recall ' : 'Brain score ') + overallStats.accuracy + ' percent'">
+            [attr.aria-label]="(selectedGameTab === 'memory-recall' ? 'Delayed recall ' : selectedGameTab === 'memory-flip' ? 'Match rate ' : 'Brain score ') + overallStats.accuracy + ' percent'">
             <svg viewBox="0 0 100 100" class="brain-score-svg" aria-hidden="true">
               <circle
                 class="brain-score-track"
@@ -188,7 +197,7 @@
             </svg>
             <div class="brain-score-center">
               <span class="brain-score-value">{{ overallStats.accuracy }}%</span>
-              <span class="brain-score-label">{{ selectedGameTab === 'memory-recall' ? 'Delayed Recall' : 'Cognitive Score' }}</span>
+              <span class="brain-score-label">{{ selectedGameTab === 'memory-recall' ? 'Delayed Recall' : (selectedGameTab === 'memory-flip' ? 'Match rate' : 'Cognitive Score') }}</span>
             </div>
           </div>
 
@@ -224,7 +233,7 @@
         </div>
 
         <!-- Flashcards / silhouettes metrics -->
-        <div class="stats-grid stats-grid--metrics" *ngIf="selectedGameTab !== 'memory-recall'">
+        <div class="stats-grid stats-grid--metrics" *ngIf="selectedGameTab !== 'memory-recall' && selectedGameTab !== 'memory-flip'">
           <div class="stat-card cards">
             <div class="stat-icon">
               <ion-icon name="library-outline"></ion-icon>
@@ -293,6 +302,39 @@
             <div class="stat-content">
               <h3>{{ memoryRecallDisplay.falseSelections }}</h3>
               <p>False Selections</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Memory Flip metrics: Avg Time/Pair, Wrong Attempts, Matched Pairs -->
+        <div class="stats-grid stats-grid--metrics" *ngIf="selectedGameTab === 'memory-flip'">
+          <div class="stat-card time">
+            <div class="stat-icon">
+              <ion-icon name="time-outline"></ion-icon>
+            </div>
+            <div class="stat-content">
+              <h3>{{ formatSeconds(memoryFlipDisplay.avgTimePerPairSeconds, 1) }}</h3>
+              <p>Avg Time/Pair</p>
+            </div>
+          </div>
+
+          <div class="stat-card time">
+            <div class="stat-icon">
+              <ion-icon name="close-circle-outline"></ion-icon>
+            </div>
+            <div class="stat-content">
+              <h3>{{ memoryFlipDisplay.wrongAttemptsTotal }}</h3>
+              <p>Wrong Attempts</p>
+            </div>
+          </div>
+
+          <div class="stat-card record">
+            <div class="stat-icon">
+              <ion-icon name="git-compare-outline"></ion-icon>
+            </div>
+            <div class="stat-content">
+              <h3>{{ memoryFlipDisplay.matchedPairsTotal }}</h3>
+              <p>Matched Pairs</p>
             </div>
           </div>
         </div>

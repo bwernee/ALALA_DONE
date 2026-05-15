@@ -68,6 +68,13 @@ export class StatisticsPage implements OnInit {
     totalTimeSeconds: 0,
   };
 
+  /** Aggregates for Memory Flip tab: avg time per pair, wrong attempts, matched pairs (order matches UI). */
+  memoryFlipDisplay = {
+    avgTimePerPairSeconds: 0,
+    wrongAttemptsTotal: 0,
+    matchedPairsTotal: 0,
+  };
+
   /** SVG circle radius for the brain-score donut (viewBox 0 0 100 100). */
   readonly brainScoreRingRadius = 38;
 
@@ -267,7 +274,12 @@ export class StatisticsPage implements OnInit {
   private getChartCatsForTab(): { key: string; label: string; color: string }[] {
     switch (this.selectedGameTab) {
       case 'memory-recall':
-        return [{ key: 'memory-recall', label: 'Memory Recall', color: '#0f766e' }];
+        return [
+          { key: 'memory-recall-quick', label: 'Quick recall', color: '#0d9488' },
+          { key: 'memory-recall-personal', label: 'Personal recall', color: '#7c3aed' },
+        ];
+      case 'memory-flip':
+        return [{ key: 'memory-flip', label: 'Memory Flip', color: '#7c3aed' }];
       case 'silhouettes':
         return [{ key: 'guess-the-silhouettes', label: 'Guess the Silhouettes', color: '#e11d48' }];
       default:
@@ -377,7 +389,16 @@ export class StatisticsPage implements OnInit {
   private isSessionInCategory(session: any, catKey: string): boolean {
     const c = normalizeSessionCategory(session);
     if (catKey === 'category-match') return c === 'category-match' || c === 'categorymatch';
-    if (catKey === 'memory-recall') return c === 'memory-recall-challenge' || c === 'memory-recall';
+    if (catKey === 'memory-recall-quick') {
+      if (c !== 'memory-recall-challenge' && c !== 'memory-recall') return false;
+      const mode = String(session?.memoryRecallMode ?? 'quick').toLowerCase();
+      return mode !== 'personal';
+    }
+    if (catKey === 'memory-recall-personal') {
+      if (c !== 'memory-recall-challenge' && c !== 'memory-recall') return false;
+      return String(session?.memoryRecallMode ?? '').toLowerCase() === 'personal';
+    }
+    if (catKey === 'memory-flip') return c === 'memory-flip';
     if (catKey === 'guess-the-silhouettes') return c === 'guess-the-silhouettes' || c === 'guess-the-silhouette';
     return c === catKey || c === `name-that-memory-${catKey}`;
   }
@@ -938,6 +959,51 @@ export class StatisticsPage implements OnInit {
         correctAnswers: 0,
         falseSelections: 0,
         totalTimeSeconds: 0,
+      };
+      this.memoryFlipDisplay = {
+        avgTimePerPairSeconds: 0,
+        wrongAttemptsTotal: 0,
+        matchedPairsTotal: 0,
+      };
+      return;
+    }
+
+    if (this.selectedGameTab === 'memory-flip') {
+      let matchedPairsTotal = 0;
+      let wrongAttemptsTotal = 0;
+      let totalTimeSecondsSum = 0;
+      let totalMovesSum = 0;
+
+      for (const s of tabSessions) {
+        const mp = s?.matchedPairs ?? s?.correctAnswers ?? 0;
+        matchedPairsTotal += mp;
+        wrongAttemptsTotal += s?.wrongAttempts ?? 0;
+        totalTimeSecondsSum += s?.totalTime ?? 0;
+        totalMovesSum += s?.totalMoves ?? 0;
+      }
+
+      const tq = tabSessions.reduce(
+        (sum, s) => sum + (s?.totalQuestions ?? (s?.matchedPairs ?? s?.correctAnswers ?? 0) + (s?.wrongAttempts ?? 0)),
+        0
+      );
+      const tc = tabSessions.reduce((sum, s) => sum + (s?.correctAnswers ?? s?.matchedPairs ?? 0), 0);
+
+      const avgTimePerPairSeconds =
+        matchedPairsTotal > 0 ? Number((totalTimeSecondsSum / matchedPairsTotal).toFixed(2)) : 0;
+
+      this.memoryFlipDisplay = {
+        avgTimePerPairSeconds,
+        wrongAttemptsTotal,
+        matchedPairsTotal,
+      };
+
+      this.overallStats = {
+        accuracy: tq > 0 ? Math.max(0, Math.min(100, Math.round((tc / tq) * 100))) : 0,
+        avgTimePerCard: totalMovesSum > 0 ? Number((totalTimeSecondsSum / totalMovesSum).toFixed(2)) : 0,
+        totalCards: totalMovesSum,
+        cardsMistaken: wrongAttemptsTotal,
+        recordCorrect: tc,
+        recordTotal: tq,
       };
       return;
     }

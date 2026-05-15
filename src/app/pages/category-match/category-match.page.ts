@@ -195,6 +195,9 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
   /** Coalesce multiple rapid setupNewRun + intro (Firebase + ionView both fire). */
   private introScheduleGen = 0;
 
+  /** Prevents stacking two “How to play” confirms when setup runs twice before the first await yields. */
+  private introModalBusy = false;
+
   /** True while navigating away — suppress How to play after Leave / back. */
   private navigatingAway = false;
 
@@ -396,20 +399,27 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
     if (this.navigatingAway) return;
     if (this.gameCards.length === 0 || this.totalQuestions <= 0) return;
     if (!this.showIntro) return;
+    if (this.introModalBusy) return;
 
-    const ok = await this.confirmService.confirm({
-      title: 'How to play',
-      message: [
-        'Read this first:',
-        '',
-        '• Look at the photo.',
-        '• Tap the correct category (People, Places, Objects).',
-        '• No timer. Take your time.',
-      ].join('\n'),
-      confirmText: 'Start',
-      cancelText: 'Back',
-      showDismiss: true,
-    });
+    this.introModalBusy = true;
+    let ok = false;
+    try {
+      ok = await this.confirmService.confirm({
+        title: 'How to play',
+        message: [
+          'Read this first:',
+          '',
+          '• Look at the photo.',
+          '• Tap the correct category (People, Places, Objects).',
+          '• No timer. Take your time.',
+        ].join('\n'),
+        confirmText: 'Start',
+        cancelText: 'Back',
+        showDismiss: true,
+      });
+    } finally {
+      this.introModalBusy = false;
+    }
 
     if (this.navigatingAway) return;
 

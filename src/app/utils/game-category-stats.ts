@@ -30,7 +30,11 @@ function pickLatestSession(sArr: any[]): any | null {
 }
 
 export function isRecordStatCategory(row: { name: string }): boolean {
-  return row.name === 'Memory Recall' || row.name === 'Guess the Silhouettes';
+  return (
+    row.name === 'Quick recall' ||
+    row.name === 'Personal recall' ||
+    row.name === 'Guess the Silhouettes'
+  );
 }
 
 export function normalizeSessionCategory(s: any): string {
@@ -41,6 +45,7 @@ export function normalizeSessionCategory(s: any): string {
 const EXCLUDED_FROM_OVERALL_STATS = new Set([
   'memory-recall-challenge',
   'memory-recall',
+  'memory-flip',
   'guess-the-silhouettes',
   'guess-the-silhouette',
 ]);
@@ -70,8 +75,8 @@ export function filterSessionsForOverallStats(sessions: any[] | null | undefined
   return (sessions || []).filter(isSessionCountingTowardOverallStats);
 }
 
-/** Statistics page: switch between Flashcards aggregate, Memory Recall, or Guess the Silhouettes. */
-export type StatisticsGameTab = 'flashcards' | 'memory-recall' | 'silhouettes';
+/** Statistics page: switch between Flashcards aggregate, Memory Recall, Guess the Silhouettes, or Memory Flip. */
+export type StatisticsGameTab = 'flashcards' | 'memory-recall' | 'silhouettes' | 'memory-flip';
 
 export function filterSessionsForStatisticsTab(
   sessions: any[] | null | undefined,
@@ -86,6 +91,9 @@ export function filterSessionsForStatisticsTab(
       const n = normalizeSessionCategory(s);
       return n === 'memory-recall-challenge' || n === 'memory-recall';
     });
+  }
+  if (tab === 'memory-flip') {
+    return list.filter((s) => normalizeSessionCategory(s) === 'memory-flip');
   }
   return list.filter((s) => {
     const n = normalizeSessionCategory(s);
@@ -115,13 +123,26 @@ export function buildGameCategoryStatsRows(sessions: any[]): any[] {
     { name: 'Objects', icon: '', accuracy: 0, cardsPlayed: 0, avgTime: 0 },
     { name: 'Category Match', icon: '', accuracy: 0, cardsPlayed: 0, avgTime: 0 },
     {
-      name: 'Memory Recall',
+      name: 'Quick recall',
       icon: '',
       cardsPlayed: 0,
       avgTime: 0,
       correctResponses: 0,
       totalItems: 0,
-      // Memory Recall-specific accumulated fields (kept in sync with game session schema)
+      studySetSize: 0,
+      recordCorrect: 0,
+      recordTotal: 0,
+      falseSelections: 0,
+      recallPhaseTime: 0,
+      delayedRecallPercent: 0,
+    },
+    {
+      name: 'Personal recall',
+      icon: '',
+      cardsPlayed: 0,
+      avgTime: 0,
+      correctResponses: 0,
+      totalItems: 0,
       studySetSize: 0,
       recordCorrect: 0,
       recordTotal: 0,
@@ -137,6 +158,7 @@ export function buildGameCategoryStatsRows(sessions: any[]): any[] {
       correctResponses: 0,
       totalItems: 0,
     },
+    { name: 'Memory Flip', icon: '', accuracy: 0, cardsPlayed: 0, avgTime: 0, matchedPairsTotal: 0, wrongAttemptsTotal: 0, totalFlipTimeSeconds: 0 },
   ];
 
   const byName = (name: string) => rows.find((c) => c.name === name)!;
@@ -163,7 +185,7 @@ export function buildGameCategoryStatsRows(sessions: any[]): any[] {
     const latest = pickLatestSession(sArr);
     if (!latest) {
       row.correctResponses = 0;
-      row.totalItems = catName === 'Memory Recall' ? 4 : 0;
+      row.totalItems = 0;
       row.cardsPlayed = 0;
       row.avgTime = 0;
       return;
@@ -201,9 +223,9 @@ export function buildGameCategoryStatsRows(sessions: any[]): any[] {
     row.avgTime = totalQuestions > 0 ? Number((totalTime / totalQuestions).toFixed(1)) : 0;
   };
 
-  /** Memory Recall: sum totals + compute delayed recall %, also track false selections + recall time. */
-  const accumulateMemoryRecallSessions = (sArr: any[]) => {
-    const row = byName('Memory Recall');
+  /** Memory Recall (quick or personal): sum totals + delayed recall %, false selections, recall time. */
+  const accumulateMemoryRecallSessions = (catName: string, sArr: any[]) => {
+    const row = byName(catName);
     if (sArr.length === 0) {
       row.correctResponses = 0;
       row.totalItems = 0;
@@ -253,13 +275,47 @@ export function buildGameCategoryStatsRows(sessions: any[]): any[] {
   const silhouetteSessions = sessions.filter(
     (s) => norm(s) === 'guess-the-silhouettes' || norm(s) === 'guess-the-silhouette'
   );
+  const memoryFlipSessions = sessions.filter((s) => norm(s) === 'memory-flip');
 
   accumulate('People', peopleSessions);
   accumulate('Places', placesSessions);
   accumulate('Objects', objectsSessions);
   accumulate('Category Match', cmSessions);
-  accumulateMemoryRecallSessions(memoryRecallSessions);
+  const quickRecallSessions = memoryRecallSessions.filter(
+    (s) => String(s?.memoryRecallMode ?? 'quick').toLowerCase() !== 'personal'
+  );
+  const personalRecallSessions = memoryRecallSessions.filter(
+    (s) => String(s?.memoryRecallMode ?? '').toLowerCase() === 'personal'
+  );
+  accumulateMemoryRecallSessions('Quick recall', quickRecallSessions);
+  accumulateMemoryRecallSessions('Personal recall', personalRecallSessions);
   accumulateRecordSessions('Guess the Silhouettes', silhouetteSessions);
+
+  const flipRow = byName('Memory Flip');
+  if (memoryFlipSessions.length === 0) {
+    flipRow.accuracy = 0;
+    flipRow.cardsPlayed = 0;
+    flipRow.avgTime = 0;
+    flipRow.matchedPairsTotal = 0;
+    flipRow.wrongAttemptsTotal = 0;
+    flipRow.totalFlipTimeSeconds = 0;
+  } else {
+    let mpSum = 0;
+    let waSum = 0;
+    let tSum = 0;
+    memoryFlipSessions.forEach((s) => {
+      const mp = s.matchedPairs ?? s.correctAnswers ?? 0;
+      mpSum += mp;
+      waSum += s.wrongAttempts ?? 0;
+      tSum += s.totalTime || 0;
+    });
+    flipRow.matchedPairsTotal = mpSum;
+    flipRow.wrongAttemptsTotal = waSum;
+    flipRow.totalFlipTimeSeconds = tSum;
+    flipRow.accuracy = 0;
+    flipRow.cardsPlayed = 0;
+    flipRow.avgTime = mpSum > 0 ? Number((tSum / mpSum).toFixed(2)) : 0;
+  }
 
   return stripAccuracyFromRecordRows(rows);
 }

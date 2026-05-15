@@ -83,7 +83,7 @@ ion-content.category-performance-screen.lavender-content {
 }
 
 .category-stats {
-  margin-bottom: 12px;
+  margin-bottom: 0;
 
   .stat-row {
     display: flex;
@@ -110,19 +110,9 @@ ion-content.category-performance-screen.lavender-content {
     color: #64748b;
     margin: 0 0 10px;
   }
-}
 
-.progress-bar {
-  height: 8px;
-  background: rgba(var(--app-primary-rgb), 0.1);
-  border-radius: 999px;
-  overflow: hidden;
-
-  .progress-fill {
-    height: 100%;
-    background: linear-gradient(135deg, var(--app-primary), rgba(var(--app-primary-rgb), 0.85));
-    border-radius: 999px;
-    transition: width 0.3s ease;
+  &--flip {
+    padding-bottom: 2px;
   }
 }
 

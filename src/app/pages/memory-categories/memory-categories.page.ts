@@ -1,10 +1,12 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
-import { AlertController } from '@ionic/angular';
+import { AlertController, LoadingController } from '@ionic/angular';
+import { withDeletingSpinner } from '../../utils/delete-loading.util';
 import { FirebaseService } from '../../services/firebase.service';
 import { Location } from '@angular/common';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 
 type UUID = string;
 
@@ -26,6 +28,7 @@ const CATEGORIES_KEY = 'alala_custom_categories_v1';
 })
 export class MemoryCategoriesPage implements OnInit, OnDestroy {
   isPatientMode = false;
+  private patientModeChangedListener?: (e: Event) => void;
   userCategories: UserCategory[] = [];
   
   // Add category modal
@@ -38,11 +41,17 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
     private alertCtrl: AlertController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
-    private location: Location
+    private loadingCtrl: LoadingController,
+    private location: Location,
+    private patientMode: PatientModeService
   ) {}
 
   async ngOnInit() {
-    this.isPatientMode = localStorage.getItem('patientMode') === 'true';
+    this.syncPatientMode();
+    this.patientModeChangedListener = (e: Event) => {
+      this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
+    };
+    window.addEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
     await this.loadCategories();
   }
 
@@ -51,7 +60,9 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    
+    if (this.patientModeChangedListener) {
+      window.removeEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+    }
   }
 
   
@@ -194,21 +205,18 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
           role: 'destructive',
           handler: async () => {
             try {
-              // Delete from Firebase
-              
-              
-              await this.firebaseService.deleteCustomCategory(cat.id);
-              await this.firebaseService.deleteFlashcardsByCategory(cat.name);
+              await withDeletingSpinner(this.loadingCtrl, async () => {
+                await this.firebaseService.deleteCustomCategory(cat.id);
+                await this.firebaseService.deleteFlashcardsByCategory(cat.name);
 
-              this.userCategories = this.userCategories.filter(c => c.id !== cat.id);
-              await this.saveCategories();
-              
+                this.userCategories = this.userCategories.filter(c => c.id !== cat.id);
+                await this.saveCategories();
 
-              // Clear local storage
-              const user = this.firebaseService.getCurrentUser();
-              const uid = user ? user.uid : 'anon';
-              const cardsKey = `alala_cards_${cat.id}_${uid}`;
-              localStorage.removeItem(cardsKey);
+                const user = this.firebaseService.getCurrentUser();
+                const uid = user ? user.uid : 'anon';
+                const cardsKey = `alala_cards_${cat.id}_${uid}`;
+                localStorage.removeItem(cardsKey);
+              });
 
               await this.presentToast('Category and flashcards removed', 'success');
             } catch (err) {
@@ -265,19 +273,8 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
     this.router.navigate(['/home']);
   }
 
-  onPatientModeToggle() {
-    this.isPatientMode = !this.isPatientMode;
-    localStorage.setItem('patientMode', this.isPatientMode.toString());
-    
-    
-    if (this.isPatientMode) {
-      this.router.navigate(['/home']);
-    }
-    
-    
-    window.dispatchEvent(new CustomEvent('patientModeChanged', { 
-      detail: { isPatientMode: this.isPatientMode } 
-    }));
+  private syncPatientMode(): void {
+    this.isPatientMode = this.patientMode.isPatientModeEnabled();
   }
 
   getCategoryIcon(c: UserCategory): string {

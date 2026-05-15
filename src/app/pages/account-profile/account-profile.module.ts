@@ -8,6 +8,7 @@ import { SharedModule } from '../../shared/shared.module';
 import { AccountProfilePageRoutingModule } from './account-profile-routing.module';
 import { AccountProfilePage } from './account-profile.page';
 import { AccountProfileMenuPopoverComponent } from './account-profile-menu-popover.component';
+import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
 
 @NgModule({
   imports: [
@@ -16,7 +17,8 @@ import { AccountProfileMenuPopoverComponent } from './account-profile-menu-popov
     IonicModule,
     SharedModule,
     AccountProfilePageRoutingModule,
-    AccountProfileMenuPopoverComponent
+    AccountProfileMenuPopoverComponent,
+    PatientDashboardMenuPopoverComponent
   ],
   declarations: [AccountProfilePage]
 })

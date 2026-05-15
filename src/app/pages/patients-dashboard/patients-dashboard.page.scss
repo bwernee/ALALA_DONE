@@ -844,9 +844,8 @@ $dash-icon: #5c5c5c;
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: 14px;
-  padding: 12px 14px 10px;
-  text-align: left;
+  gap: 10px;
+  padding: 0;
   border-radius: 18px;
   background: #fff;
   border: 1px solid rgba(0, 0, 0, 0.06);
@@ -855,18 +854,51 @@ $dash-icon: #5c5c5c;
     0 12px 32px rgba(0, 0, 0, 0.08),
     0 2px 6px rgba(var(--app-primary-rgb), 0.06);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
+  overflow: hidden;
 
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow:
-      0 2px 4px rgba(0, 0, 0, 0.05),
-      0 18px 40px rgba(0, 0, 0, 0.1),
-      0 4px 12px rgba(var(--app-primary-rgb), 0.08);
+  &:hover .patient-card__tap:not(:disabled) {
+    background: rgba(var(--app-primary-rgb), 0.03);
   }
 
-  &:active {
+  &:has(.patient-card__tap:not(:disabled):active) {
     transform: translateY(0);
   }
+}
+
+.patient-card__tap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 14px;
+  padding: 12px 14px 10px;
+  margin: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.85;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--app-primary);
+    outline-offset: -2px;
+  }
+}
+
+.patient-card__open-spinner {
+  flex-shrink: 0;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  color: var(--app-primary);
 }
 
 .patient-card__avatar {
@@ -881,10 +913,8 @@ $dash-icon: #5c5c5c;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  cursor: pointer;
   flex-shrink: 0;
   box-shadow: none;
-  -webkit-tap-highlight-color: transparent;
 
   &--has-photo {
     background: #f3f4f6;
@@ -985,9 +1015,9 @@ $dash-icon: #5c5c5c;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  justify-content: flex-start;
+  justify-content: center;
   flex-shrink: 0;
-  padding: 2px 0;
+  padding: 8px 8px 8px 0;
 }
 
 .patient-action-btn {
@@ -1302,6 +1332,17 @@ $dash-icon: #5c5c5c;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+
+  ion-button {
+    min-width: 108px;
+    --padding-start: 14px;
+    --padding-end: 14px;
+  }
+
+  ion-spinner {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 .caregiver-code-request-card__approve {
@@ -1539,23 +1580,33 @@ $dash-icon: #5c5c5c;
   }
 }
 
-:host ::ng-deep .notification-action-round {
-  --border-radius: 50%;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
+:host ::ng-deep .notification-action-pill {
+  --border-radius: 999px;
+  min-width: 100px;
+  height: 40px;
   margin: 0;
-  --padding-start: 0;
-  --padding-end: 0;
+  font-weight: 600;
+  font-size: 0.82rem;
+  --padding-start: 14px;
+  --padding-end: 14px;
 
   &::part(native) {
-    border-radius: 50%;
+    border-radius: 999px;
   }
 }
 
-:host ::ng-deep .notification-action-round--accept {
+:host ::ng-deep .notification-action-pill--accept {
   --background: var(--app-primary);
   --color: #fff;
+}
+
+:host ::ng-deep .notification-action-pill--decline {
+  --border-width: 1.5px;
+}
+
+.notification-action-pill__spinner {
+  width: 20px;
+  height: 20px;
 }
 
 /* Notifications modal — Patient Profile page look (header card + cute-card + soft rows) */

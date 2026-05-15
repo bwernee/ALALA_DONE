@@ -1,0 +1,114 @@
+<ion-content class="mrap-content lavender-content" [scrollY]="true" fullscreen>
+  <div class="mrap-page">
+    <header class="mrap-top">
+      <app-global-header>
+        <div gh-left>
+          <ion-buttons>
+            <ion-button class="back-btn" fill="clear" (click)="goBack()" [disabled]="isSaving" aria-label="Back">
+              <ion-icon name="arrow-back-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+          </ion-buttons>
+        </div>
+        <div gh-center>
+          <div class="app-header__body">
+            <h1 class="app-header__title">Add a photo</h1>
+            <p class="app-header__subtitle">For Personal Recall</p>
+          </div>
+        </div>
+      </app-global-header>
+    </header>
+
+    <main class="mrap-main">
+      <section class="mrap-card mrap-card--combined">
+        <h2 class="mrap-card-title">Add your photo</h2>
+        <p class="mrap-card-lead">Choose a picture first. JPG or PNG, up to 5 MB.</p>
+
+        <div class="mrap-pick-row">
+          <ion-button
+            class="big-btn secondary mrap-pick-btn"
+            expand="block"
+            (click)="openGallery()"
+            [disabled]="isSaving">
+            <ion-icon slot="start" name="images-outline" aria-hidden="true"></ion-icon>
+            Choose a Photo
+          </ion-button>
+          <ion-button
+            class="big-btn secondary mrap-pick-btn"
+            expand="block"
+            (click)="openCamera()"
+            [disabled]="isSaving">
+            <ion-icon slot="start" name="camera-outline" aria-hidden="true"></ion-icon>
+            Take a Photo
+          </ion-button>
+        </div>
+
+        <div class="mrap-field">
+          <label class="mrap-label" for="mr-photo-name">Name <span class="mrap-req">(required to save)</span></label>
+          <ion-item lines="none" class="mrap-ion-item">
+            <ion-input
+              id="mr-photo-name"
+              [(ngModel)]="photoName"
+              placeholder="e.g. Birthday at the park"
+              maxlength="80"
+              [disabled]="isSaving"
+              autocomplete="off"></ion-input>
+          </ion-item>
+        </div>
+
+        <div class="mrap-confirmed-strip" *ngIf="confirmedImageDataUrl">
+          <div class="mrap-confirmed-thumb-wrap">
+            <img [src]="confirmedImageDataUrl" alt="" class="mrap-confirmed-thumb" decoding="async" />
+          </div>
+          <div class="mrap-confirmed-copy">
+            <p class="mrap-confirmed-title">Photo ready</p>
+            <p class="mrap-confirmed-hint" *ngIf="selectedFileLabel">{{ selectedFileLabel }}</p>
+            <ion-button
+              class="mrap-change-photo"
+              fill="clear"
+              size="small"
+              (click)="clearChosenPhoto()"
+              [disabled]="isSaving">
+              Choose a different photo
+            </ion-button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="mrap-footer mrap-footer--split">
+      <ion-button class="big-btn secondary" expand="block" (click)="goBack()" [disabled]="isSaving">
+        Cancel
+      </ion-button>
+      <ion-button class="big-btn" expand="block" (click)="savePhoto()" [disabled]="isSaving">
+        {{ isSaving ? 'Saving…' : 'Save' }}
+      </ion-button>
+    </footer>
+  </div>
+
+  <ion-modal
+    [isOpen]="previewModalOpen"
+    (didDismiss)="onPreviewModalDismiss()"
+    class="mrap-preview-modal"
+    [style.--background]="'#faf8ff'"
+    [backdropDismiss]="true">
+    <ion-content class="mrap-preview-ion-content" [scrollY]="false" [fullscreen]="false">
+      <div class="mrap-preview-shell" *ngIf="modalImageUrl">
+        <p class="mrap-preview-eyebrow">Preview</p>
+        <p class="mrap-preview-question">Is this the correct image?</p>
+
+        <div class="mrap-preview-frame">
+          <img [src]="modalImageUrl" alt="Selected preview" decoding="async" />
+        </div>
+
+        <div class="mrap-preview-actions">
+          <ion-button class="big-btn secondary mrap-preview-btn" expand="block" (click)="modalCancel()">
+            Cancel
+          </ion-button>
+          <ion-button class="big-btn mrap-preview-btn" expand="block" (click)="confirmPreview()">
+            Confirm
+          </ion-button>
+        </div>
+      </div>
+    </ion-content>
+  </ion-modal>
+</ion-content>

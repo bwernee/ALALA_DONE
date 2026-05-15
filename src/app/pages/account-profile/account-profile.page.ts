@@ -7,6 +7,11 @@ import { MediaService } from '../../services/media.service';
 import { AppToastService } from '../../services/app-toast.service';
 import { AccountProfileMenuPopoverComponent } from './account-profile-menu-popover.component';
 import { ConfirmService } from '../../services/confirm.service';
+import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
+import {
+  PROFILE_IMAGE_MAX_BYTES,
+  validateProfileImageDataUrl,
+} from '../../utils/profile-image-validation.util';
 
 type AccountRole = 'patient' | 'caregiver' | 'standard' | 'family_member' | undefined;
 
@@ -22,8 +27,6 @@ interface AccountProfileData {
     contactPhone?: string;
   };
 }
-
-const MAX_PROFILE_PHOTO_BYTES = 900_000;
 
 @Component({
   selector: 'app-account-profile',
@@ -47,6 +50,10 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
   editPhotoUrl = '';
   isSaving = false;
   showEditPhotoMenu = false;
+
+  pendingAccountPhotoPrepared: string | null = null;
+  isAccountPhotoPreviewOpen = false;
+  accountPhotoBusy = false;
 
   constructor(
     private location: Location,
@@ -157,37 +164,140 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
     this.showEditPhotoMenu = !this.showEditPhotoMenu;
   }
 
+  onAccountHeaderPhotoTap(ev: Event): void {
+    ev.stopPropagation();
+    if (this.isSaving || this.accountPhotoBusy || this.isAccountPhotoPreviewOpen) return;
+    void this.presentAccountPhotoPopover(ev);
+  }
+
+  private async presentAccountPhotoPopover(ev: Event): Promise<void> {
+    if (this.isSaving || this.accountPhotoBusy || this.isAccountPhotoPreviewOpen) return;
+
+    const pop = await this.popoverCtrl.create({
+      component: PatientDashboardMenuPopoverComponent,
+      componentProps: {
+        variant: 'photoSimple',
+        hasPhoto: !!(this.photoUrl || '').trim() || !!(this.editPhotoUrl || '').trim()
+      },
+      event: ev,
+      showBackdrop: true,
+      translucent: true,
+      dismissOnSelect: true,
+      arrow: true,
+      cssClass: 'patient-dashboard-menu-popover'
+    });
+    await pop.present();
+    const { data } = await pop.onDidDismiss<string>();
+    if (data === 'camera') void this.prepareAccountPhotoFromSource('camera');
+    else if (data === 'gallery') void this.prepareAccountPhotoFromSource('gallery');
+    else if (data === 'removePhoto') void this.removeProfilePhoto();
+  }
+
+  cancelAccountPhotoPreview(): void {
+    this.pendingAccountPhotoPrepared = null;
+    this.isAccountPhotoPreviewOpen = false;
+  }
+
+  async confirmAccountPhotoPreview(): Promise<void> {
+    const prepared = this.pendingAccountPhotoPrepared;
+    if (!prepared) return;
+    this.pendingAccountPhotoPrepared = null;
+    this.isAccountPhotoPreviewOpen = false;
+
+    if (this.isEditing) {
+      this.editPhotoUrl = prepared;
+      this.photoUrl = prepared;
+      return;
+    }
+
+    await this.persistAccountPhotoFromDataUrl(prepared);
+  }
+
+  private async persistAccountPhotoFromDataUrl(prepared: string): Promise<void> {
+    if (this.accountPhotoBusy) return;
+    this.accountPhotoBusy = true;
+    const loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
+    await loading.present();
+    try {
+      await this.firebaseService.updateAccountProfilePhoto(prepared);
+      await this.loadProfile();
+      await this.syncSavedProfileToLocalCache();
+      await this.appToast.show('Profile photo updated.', { color: 'success' });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Could not save photo.';
+      await this.appToast.show(msg, { color: 'danger' });
+    } finally {
+      await loading.dismiss();
+      this.accountPhotoBusy = false;
+    }
+  }
+
+  private async prepareAccountPhotoFromSource(source: 'camera' | 'gallery' | 'file'): Promise<void> {
+    if (this.isSaving || this.accountPhotoBusy || this.isAccountPhotoPreviewOpen) return;
+
+    let dataUrl: string | null = null;
+    try {
+      if (source === 'camera') {
+        dataUrl = await this.mediaService.takePhoto();
+      } else if (source === 'gallery') {
+        dataUrl = await this.mediaService.chooseFromGallery();
+      } else {
+        dataUrl = await this.mediaService.pickAnyImageFile();
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/cancel/i.test(msg) || /dismiss/i.test(msg)) return;
+      if (msg === 'No image selected') return;
+      await this.appToast.show(msg || 'Could not get photo.', { color: 'danger' });
+      return;
+    }
+
+    if (!dataUrl) return;
+
+    const imageCheck = validateProfileImageDataUrl(dataUrl);
+    if (!imageCheck.ok) {
+      await this.appToast.show(imageCheck.message, { color: 'danger' });
+      return;
+    }
+
+    this.accountPhotoBusy = true;
+    try {
+      let prepared: string;
+      try {
+        prepared = await this.compressPhotoForProfile(dataUrl);
+      } catch (prepErr: unknown) {
+        await this.appToast.show(
+          prepErr instanceof Error ? prepErr.message : 'Could not process this image.',
+          { color: 'danger' }
+        );
+        return;
+      }
+      this.pendingAccountPhotoPrepared = prepared;
+      this.isAccountPhotoPreviewOpen = true;
+    } finally {
+      this.accountPhotoBusy = false;
+    }
+  }
+
   closeEditPhotoMenu(): void {
     this.showEditPhotoMenu = false;
   }
 
   async pickPhotoFromCamera(): Promise<void> {
-    try {
-      this.closeEditPhotoMenu();
-      const dataUrl = await this.mediaService.takePhoto();
-      this.editPhotoUrl = await this.compressPhotoForProfile(dataUrl);
-      this.photoUrl = this.editPhotoUrl;
-    } catch (e: any) {
-      await this.appToast.show(e?.message || 'Failed to take photo', { color: 'danger' });
-    }
+    this.closeEditPhotoMenu();
+    await this.prepareAccountPhotoFromSource('camera');
   }
 
   async pickPhotoFromGallery(): Promise<void> {
-    try {
-      this.closeEditPhotoMenu();
-      const dataUrl = await this.mediaService.chooseFromGallery();
-      this.editPhotoUrl = await this.compressPhotoForProfile(dataUrl);
-      this.photoUrl = this.editPhotoUrl;
-    } catch (e: any) {
-      await this.appToast.show(e?.message || 'Failed to select photo', { color: 'danger' });
-    }
+    this.closeEditPhotoMenu();
+    await this.prepareAccountPhotoFromSource('gallery');
   }
 
   /** Profile photo is optional — remove stored photo and use the default icon. */
   async removeProfilePhoto(): Promise<void> {
     this.closeEditPhotoMenu();
     const hasStored = !!(this.photoUrl || '').trim() || !!(this.editPhotoUrl || '').trim();
-    if (!hasStored) return;
+    if (!hasStored || this.isAccountPhotoPreviewOpen) return;
 
     const ok = await this.confirmService.confirm({
       title: 'Remove profile photo?',
@@ -373,7 +483,7 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
 
   private async compressPhotoForProfile(dataUrl: string): Promise<string> {
     if (!dataUrl) return dataUrl;
-    if (this.dataUrlByteLength(dataUrl) <= MAX_PROFILE_PHOTO_BYTES) return dataUrl;
+    if (this.dataUrlByteLength(dataUrl) <= PROFILE_IMAGE_MAX_BYTES) return dataUrl;
 
     const reencode = async (quality: number, maxW: number): Promise<string> => {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -403,7 +513,7 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
     for (let i = 0; i < 8; i++) {
       const next = await reencode(quality, maxW);
       best = next;
-      if (this.dataUrlByteLength(next) <= MAX_PROFILE_PHOTO_BYTES) return next;
+      if (this.dataUrlByteLength(next) <= PROFILE_IMAGE_MAX_BYTES) return next;
       quality = Math.max(0.5, quality - 0.08);
       maxW = Math.max(520, Math.round(maxW * 0.88));
     }

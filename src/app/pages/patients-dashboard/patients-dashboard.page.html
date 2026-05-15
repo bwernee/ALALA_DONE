@@ -50,16 +50,33 @@
         <div class="notification-account-row">
           <div
             class="notification-account-row__avatar"
-            [class.notification-account-row__avatar--placeholder]="!familyAccessRequesterPhoto(req)"
+            [class.notification-account-row__avatar--placeholder]="!familyAccessPatientPhoto(req)"
           >
-            <img *ngIf="familyAccessRequesterPhoto(req)" [src]="familyAccessRequesterPhoto(req)" alt="" />
-            <ion-icon *ngIf="!familyAccessRequesterPhoto(req)" name="person" aria-hidden="true"></ion-icon>
+            <img *ngIf="familyAccessPatientPhoto(req)" [src]="familyAccessPatientPhoto(req)" alt="" />
+            <ion-icon *ngIf="!familyAccessPatientPhoto(req)" name="person" aria-hidden="true"></ion-icon>
           </div>
           <p class="caregiver-code-request-card__text">{{ familyAccessRequestMessage(req) }}</p>
         </div>
         <div class="caregiver-code-request-card__actions">
-          <ion-button size="small" class="caregiver-code-request-card__approve" (click)="approveFamilyAccessRequest(req)">Approve</ion-button>
-          <ion-button size="small" fill="outline" color="medium" (click)="rejectFamilyAccessRequest(req)">Reject</ion-button>
+          <ion-button
+            size="small"
+            class="caregiver-code-request-card__approve"
+            [disabled]="notificationRowLocked(notificationKeyFamilyAccess(req))"
+            (click)="approveFamilyAccessRequest(req)"
+          >
+            <ion-spinner *ngIf="notificationActionSpinner(notificationKeyFamilyAccess(req), 'approve')" name="crescent"></ion-spinner>
+            <span *ngIf="!notificationActionSpinner(notificationKeyFamilyAccess(req), 'approve')">Approve</span>
+          </ion-button>
+          <ion-button
+            size="small"
+            fill="outline"
+            color="medium"
+            [disabled]="notificationRowLocked(notificationKeyFamilyAccess(req))"
+            (click)="rejectFamilyAccessRequest(req)"
+          >
+            <ion-spinner *ngIf="notificationActionSpinner(notificationKeyFamilyAccess(req), 'reject')" name="crescent"></ion-spinner>
+            <span *ngIf="!notificationActionSpinner(notificationKeyFamilyAccess(req), 'reject')">Reject</span>
+          </ion-button>
         </div>
       </article>
     </section>
@@ -125,22 +142,25 @@
     <div *ngIf="!isLoading" class="patients-layout" [class.patients-layout--empty]="displayPatients.length === 0">
       <div class="patients-list-column">
         <div class="patients-list" *ngIf="displayPatients.length > 0">
-          <article
+          <div
             *ngFor="let patient of filteredPatients; trackBy: trackByPatientId"
             class="patient-card--row"
-            (click)="selectPatient(patient)"
           >
             <button
               type="button"
-              class="patient-card__avatar"
-              [class.patient-card__avatar--has-photo]="!!getPatientPhoto(patient)"
-              (click)="onPatientAvatarClick(patient, $event)"
-              [attr.aria-label]="'Go to home for ' + getPatientDisplayName(patient)"
+              class="patient-card__tap"
+              (click)="selectPatient(patient)"
+              [disabled]="isDeletingPatient || openingPatientId === patient.id"
+              [attr.aria-label]="'Open ' + getPatientDisplayName(patient)"
             >
+              <div
+                class="patient-card__avatar"
+                [class.patient-card__avatar--has-photo]="!!getPatientPhoto(patient)"
+              >
               <img *ngIf="getPatientPhoto(patient)" [src]="getPatientPhoto(patient)" alt="" />
               <ion-icon *ngIf="!getPatientPhoto(patient)" name="person" class="patient-card__avatar-icon"></ion-icon>
-            </button>
-            <div class="patient-card__body">
+              </div>
+              <div class="patient-card__body">
               <div class="patient-card__name-row">
                 <h3 class="patient-card__name">{{ getPatientDisplayName(patient) }}</h3>
               </div>
@@ -156,17 +176,25 @@
                 </span>
               </div>
             </div>
-            <div class="patient-card__actions" (click)="$event.stopPropagation()">
+              <ion-spinner
+                *ngIf="openingPatientId === patient.id"
+                name="crescent"
+                class="patient-card__open-spinner"
+                aria-hidden="true"
+              ></ion-spinner>
+            </button>
+            <div class="patient-card__actions">
               <button
                 type="button"
                 class="patient-action-btn patient-action-btn--more"
                 (click)="openPatientRowMenu(patient, $event)"
+                [disabled]="isDeletingPatient || !!openingPatientId"
                 aria-label="Patient actions"
               >
                 <ion-icon name="ellipsis-vertical"></ion-icon>
               </button>
             </div>
-          </article>
+          </div>
         </div>
 
         <div *ngIf="displayPatients.length > 0 && filteredPatients.length === 0" class="patients-no-results">
@@ -508,10 +536,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar"
-                  [class.notification-modal-card__avatar--placeholder]="!trustedInviteCaregiverPhoto(inv)"
+                  [class.notification-modal-card__avatar--placeholder]="!trustedInvitePatientPhoto(inv)"
                 >
-                  <img *ngIf="trustedInviteCaregiverPhoto(inv)" [src]="trustedInviteCaregiverPhoto(inv)" alt="" />
-                  <ion-icon *ngIf="!trustedInviteCaregiverPhoto(inv)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="trustedInvitePatientPhoto(inv)" [src]="trustedInvitePatientPhoto(inv)" alt="" />
+                  <ion-icon *ngIf="!trustedInvitePatientPhoto(inv)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__text">
@@ -526,21 +554,23 @@
                     <ion-button
                       size="small"
                       fill="solid"
-                      class="notification-action-round notification-action-round--accept"
+                      class="notification-action-pill notification-action-pill--accept"
+                      [disabled]="notificationRowLocked(notificationKeyTrustedInvite(inv))"
                       (click)="acceptPendingInvite(inv); $event.stopPropagation()"
-                      aria-label="Accept"
                     >
-                      <ion-icon name="checkmark-outline" slot="icon-only"></ion-icon>
+                      <ion-spinner *ngIf="notificationActionSpinner(notificationKeyTrustedInvite(inv), 'accept')" name="crescent" class="notification-action-pill__spinner"></ion-spinner>
+                      <span *ngIf="!notificationActionSpinner(notificationKeyTrustedInvite(inv), 'accept')">Accept</span>
                     </ion-button>
                     <ion-button
                       size="small"
                       fill="outline"
                       color="medium"
-                      class="notification-action-round"
+                      class="notification-action-pill notification-action-pill--decline"
+                      [disabled]="notificationRowLocked(notificationKeyTrustedInvite(inv))"
                       (click)="declinePendingInvite(inv); $event.stopPropagation()"
-                      aria-label="Decline"
                     >
-                      <ion-icon name="close-outline" slot="icon-only"></ion-icon>
+                      <ion-spinner *ngIf="notificationActionSpinner(notificationKeyTrustedInvite(inv), 'decline')" name="crescent" class="notification-action-pill__spinner"></ion-spinner>
+                      <span *ngIf="!notificationActionSpinner(notificationKeyTrustedInvite(inv), 'decline')">Decline</span>
                     </ion-button>
                   </div>
                 </div>
@@ -569,10 +599,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar"
-                  [class.notification-modal-card__avatar--placeholder]="!familyAccessRequesterPhoto(req)"
+                  [class.notification-modal-card__avatar--placeholder]="!familyAccessPatientPhoto(req)"
                 >
-                  <img *ngIf="familyAccessRequesterPhoto(req)" [src]="familyAccessRequesterPhoto(req)" alt="" />
-                  <ion-icon *ngIf="!familyAccessRequesterPhoto(req)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="familyAccessPatientPhoto(req)" [src]="familyAccessPatientPhoto(req)" alt="" />
+                  <ion-icon *ngIf="!familyAccessPatientPhoto(req)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__text">{{ familyAccessRequestMessage(req) }}</p>
@@ -580,21 +610,23 @@
                     <ion-button
                       size="small"
                       fill="solid"
-                      class="notification-action-round notification-action-round--accept"
+                      class="notification-action-pill notification-action-pill--accept"
+                      [disabled]="notificationRowLocked(notificationKeyFamilyAccess(req))"
                       (click)="approveFamilyAccessRequest(req); $event.stopPropagation()"
-                      aria-label="Approve"
                     >
-                      <ion-icon name="checkmark-outline" slot="icon-only"></ion-icon>
+                      <ion-spinner *ngIf="notificationActionSpinner(notificationKeyFamilyAccess(req), 'approve')" name="crescent" class="notification-action-pill__spinner"></ion-spinner>
+                      <span *ngIf="!notificationActionSpinner(notificationKeyFamilyAccess(req), 'approve')">Accept</span>
                     </ion-button>
                     <ion-button
                       size="small"
                       fill="outline"
                       color="medium"
-                      class="notification-action-round"
+                      class="notification-action-pill notification-action-pill--decline"
+                      [disabled]="notificationRowLocked(notificationKeyFamilyAccess(req))"
                       (click)="rejectFamilyAccessRequest(req); $event.stopPropagation()"
-                      aria-label="Reject"
                     >
-                      <ion-icon name="close-outline" slot="icon-only"></ion-icon>
+                      <ion-spinner *ngIf="notificationActionSpinner(notificationKeyFamilyAccess(req), 'reject')" name="crescent" class="notification-action-pill__spinner"></ion-spinner>
+                      <span *ngIf="!notificationActionSpinner(notificationKeyFamilyAccess(req), 'reject')">Decline</span>
                     </ion-button>
                   </div>
                 </div>
@@ -623,10 +655,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar"
-                  [class.notification-modal-card__avatar--placeholder]="!familyAccessCaregiverPhoto(req)"
+                  [class.notification-modal-card__avatar--placeholder]="!familyAccessPatientPhoto(req)"
                 >
-                  <img *ngIf="familyAccessCaregiverPhoto(req)" [src]="familyAccessCaregiverPhoto(req)" alt="" />
-                  <ion-icon *ngIf="!familyAccessCaregiverPhoto(req)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="familyAccessPatientPhoto(req)" [src]="familyAccessPatientPhoto(req)" alt="" />
+                  <ion-icon *ngIf="!familyAccessPatientPhoto(req)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__text">
@@ -681,10 +713,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar notification-modal-card__avatar--sm"
-                  [class.notification-modal-card__avatar--placeholder]="!trustedInviteCaregiverPhoto(inv)"
+                  [class.notification-modal-card__avatar--placeholder]="!trustedInvitePatientPhoto(inv)"
                 >
-                  <img *ngIf="trustedInviteCaregiverPhoto(inv)" [src]="trustedInviteCaregiverPhoto(inv)" alt="" />
-                  <ion-icon *ngIf="!trustedInviteCaregiverPhoto(inv)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="trustedInvitePatientPhoto(inv)" [src]="trustedInvitePatientPhoto(inv)" alt="" />
+                  <ion-icon *ngIf="!trustedInvitePatientPhoto(inv)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__meta">
@@ -728,10 +760,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar notification-modal-card__avatar--sm"
-                  [class.notification-modal-card__avatar--placeholder]="!familyAccessCaregiverPhoto(h)"
+                  [class.notification-modal-card__avatar--placeholder]="!familyAccessPatientPhoto(h)"
                 >
-                  <img *ngIf="familyAccessCaregiverPhoto(h)" [src]="familyAccessCaregiverPhoto(h)" alt="" />
-                  <ion-icon *ngIf="!familyAccessCaregiverPhoto(h)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="familyAccessPatientPhoto(h)" [src]="familyAccessPatientPhoto(h)" alt="" />
+                  <ion-icon *ngIf="!familyAccessPatientPhoto(h)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__meta">
@@ -774,10 +806,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar notification-modal-card__avatar--sm"
-                  [class.notification-modal-card__avatar--placeholder]="!familyAccessCaregiverPhoto(h)"
+                  [class.notification-modal-card__avatar--placeholder]="!familyAccessPatientPhoto(h)"
                 >
-                  <img *ngIf="familyAccessCaregiverPhoto(h)" [src]="familyAccessCaregiverPhoto(h)" alt="" />
-                  <ion-icon *ngIf="!familyAccessCaregiverPhoto(h)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="familyAccessPatientPhoto(h)" [src]="familyAccessPatientPhoto(h)" alt="" />
+                  <ion-icon *ngIf="!familyAccessPatientPhoto(h)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__meta">
@@ -820,10 +852,10 @@
                 </div>
                 <div
                   class="notification-modal-card__avatar notification-modal-card__avatar--sm"
-                  [class.notification-modal-card__avatar--placeholder]="!familyAccessRequesterPhoto(h)"
+                  [class.notification-modal-card__avatar--placeholder]="!familyAccessPatientPhoto(h)"
                 >
-                  <img *ngIf="familyAccessRequesterPhoto(h)" [src]="familyAccessRequesterPhoto(h)" alt="" />
-                  <ion-icon *ngIf="!familyAccessRequesterPhoto(h)" name="person" aria-hidden="true"></ion-icon>
+                  <img *ngIf="familyAccessPatientPhoto(h)" [src]="familyAccessPatientPhoto(h)" alt="" />
+                  <ion-icon *ngIf="!familyAccessPatientPhoto(h)" name="person" aria-hidden="true"></ion-icon>
                 </div>
                 <div class="notification-modal-card__main">
                   <p class="notification-modal-card__meta">

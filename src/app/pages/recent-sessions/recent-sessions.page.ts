@@ -1,6 +1,9 @@
 import { Component, OnInit } from '@angular/core';
 import { FirebaseService } from '../../services/firebase.service';
 import { Location } from '@angular/common';
+import { getGameSessionListLabel } from '../../utils/session-display.util';
+import { normalizeSessionCategory } from '../../utils/game-category-stats';
+import { sessionTimestampToMillis } from '../../utils/session-timestamp.util';
 
 @Component({
   selector: 'app-recent-sessions',
@@ -30,10 +33,12 @@ export class RecentSessionsPage implements OnInit {
       this.processRecentSessions(sessions);
     } catch (error) {
       console.error('Error loading recent sessions:', error);
-      
+
+      const pid = localStorage.getItem('selectedPatientId') || localStorage.getItem('userId');
       const uid = localStorage.getItem('userId');
-      const key = uid ? `gameSessions:${uid}` : 'gameSessions';
-      const sessionsData = localStorage.getItem(key);
+      const keyPatient = pid ? `gameSessions_${pid}` : 'gameSessions';
+      const keyLegacy = uid ? `gameSessions:${uid}` : 'gameSessions';
+      const sessionsData = localStorage.getItem(keyPatient) || localStorage.getItem(keyLegacy);
       if (sessionsData) {
         const sessions = JSON.parse(sessionsData);
         this.processRecentSessions(sessions);
@@ -41,26 +46,43 @@ export class RecentSessionsPage implements OnInit {
     }
   }
 
+  /** Denominator for avg time: matched pairs (Memory Flip) or questions/items (other games). */
+  private sessionAvgTimeUnitCount(session: any): number {
+    const cat = normalizeSessionCategory(session);
+    if (cat === 'memory-flip') {
+      const mp = Number(session?.matchedPairs ?? session?.correctAnswers ?? 0);
+      return Math.max(1, mp > 0 ? mp : 4);
+    }
+    const tq = Number(session?.totalQuestions ?? 0);
+    return Math.max(1, tq);
+  }
+
   processRecentSessions(sessions: any[]) {
-    
-    const sortedSessions = sessions
-      .filter(session => session.timestamp)
-      .sort((a, b) => {
-        const dateA = new Date(a.timestamp);
-        const dateB = new Date(b.timestamp);
-        return dateB.getTime() - dateA.getTime();
-      })
+    const sortedSessions = (sessions || [])
+      .filter((session) =>
+        Number.isFinite(sessionTimestampToMillis(session.timestamp ?? session.createdAt))
+      )
+      .sort(
+        (a, b) =>
+          sessionTimestampToMillis(b.timestamp ?? b.createdAt) -
+          sessionTimestampToMillis(a.timestamp ?? a.createdAt)
+      )
       .slice(0, 20);
 
     this.recentSessions = sortedSessions.map((session) => {
       const totalTimeRaw = Number(session.totalTime || 0);
       const totalTimeSeconds = Number.isFinite(totalTimeRaw) ? Math.max(0, totalTimeRaw) : 0;
+      const units = this.sessionAvgTimeUnitCount(session);
+      const avgTimePerPairSeconds = units > 0 ? totalTimeSeconds / units : 0;
+      const rawTs = session.timestamp ?? session.createdAt;
+      const ms = sessionTimestampToMillis(rawTs);
 
       return {
         ...session,
-        date: new Date(session.timestamp),
+        date: new Date(ms),
         accuracy: this.calculateSessionAccuracy(session),
         durationSeconds: totalTimeSeconds,
+        avgTimePerPairSeconds,
       };
     });
   }
@@ -69,6 +91,11 @@ export class RecentSessionsPage implements OnInit {
     const s = Number(seconds);
     const safe = Number.isFinite(s) ? Math.max(0, s) : 0;
     return `${safe.toFixed(decimals)}s`;
+  }
+
+  /** Human-readable game name (Memory recall includes Quick vs Personal). */
+  sessionListLabel(session: any): string {
+    return getGameSessionListLabel(session);
   }
 
   openSessionDetails(session: any): void {

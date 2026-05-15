@@ -381,3 +381,90 @@ ion-content.lavender-content.brain-games-content {
     font-size: 13px;
   }
 }
+
+/* Hub list: one screen, no vertical scroll (category-select keeps default scroll). */
+ion-content.lavender-content.brain-games-content {
+  --overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+:host ::ng-deep ion-content.lavender-content.brain-games-content::part(scroll) {
+  overflow: hidden !important;
+  overflow-y: hidden !important;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  flex: 1;
+}
+
+.lavender-container.brain-games-wrap.brain-games-wrap--hub {
+  flex: 1 1 auto;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+  padding-bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px)) !important;
+  gap: clamp(4px, 1.5vw, 10px) !important;
+}
+
+.brain-games-wrap--hub .brain-game-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  gap: clamp(8px, 2.2vw, 12px) !important;
+}
+
+.brain-games-wrap--hub .brain-game-row {
+  min-height: clamp(58px, 15vw, 78px);
+  padding: clamp(10px, 2.6vw, 14px) clamp(14px, 3.4vw, 18px);
+}
+
+.brain-games-wrap--hub .brain-streak-card,
+.brain-games-wrap--hub app-global-header {
+  flex-shrink: 0;
+}
+
+.brain-games-wrap--hub .brain-streak-card {
+  padding: clamp(12px, 3.2vw, 18px) clamp(14px, 3.5vw, 20px);
+}
+
+.brain-games-wrap--hub .brain-streak-card__value {
+  font-size: clamp(1.35rem, 4.5vw, 1.75rem);
+}
+
+.brain-games-wrap--hub .brain-game-row__title {
+  font-size: clamp(1.02rem, 3.6vw, 1.16rem);
+  margin-bottom: 5px;
+}
+
+.brain-games-wrap--hub .brain-game-row__desc {
+  font-size: clamp(0.88rem, 3vw, 0.98rem);
+  -webkit-line-clamp: 2;
+}
+
+.brain-games-wrap--hub .brain-game-row__icon {
+  width: clamp(54px, 14.5vw, 64px);
+  height: clamp(54px, 14.5vw, 64px);
+  min-width: clamp(54px, 14.5vw, 64px);
+}
+
+.brain-games-wrap--hub .brain-game-row__play {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+}
+
+@media (orientation: landscape) {
+  .lavender-container.brain-games-wrap.brain-games-wrap--hub {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .brain-games-wrap--hub .brain-game-list {
+    overflow: visible;
+    flex: 0 0 auto;
+  }
+}

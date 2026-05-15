@@ -32,14 +32,14 @@
         </div>
         <div class="session-details">
           <div class="session-stat">
-            <span>{{ session.category || 'Unknown Category' }}</span>
+            <span>{{ sessionListLabel(session) }}</span>
             <span class="accuracy-badge" [class]="getAccuracyClass(session.accuracy)">
               {{ session.accuracy }}%
             </span>
           </div>
           <div class="session-meta">
+            Avg Time/Pair: {{ formatSeconds(session.avgTimePerPairSeconds, 1) }} •
             {{ session.correctAnswers || 0 }}/{{ session.totalQuestions || 0 }} correct •
-            {{ formatSeconds(session.durationSeconds) }} •
             {{ (session.skippedCards ?? session.skipped ?? 0) }} skipped
           </div>
         </div>
@@ -82,21 +82,21 @@
             <h2> Session Summary</h2>
             <p>
               {{ selectedSession.date | date:'M/d/yy, h:mm a' }} •
-              {{ selectedSession.category || 'Unknown Category' }}
+              {{ sessionListLabel(selectedSession) }}
             </p>
           </div>
 
           <div class="session-item">
             <div class="session-details">
               <div class="session-stat">
-                <span>{{ selectedSession.category || 'Unknown Category' }}</span>
+                <span>{{ sessionListLabel(selectedSession) }}</span>
                 <span class="accuracy-badge" [class]="getAccuracyClass(selectedSession.accuracy)">
                   {{ selectedSession.accuracy }}%
                 </span>
               </div>
               <div class="session-meta">
+                Avg Time/Pair: {{ formatSeconds(selectedSession.avgTimePerPairSeconds, 1) }} •
                 {{ selectedSession.correctAnswers || 0 }}/{{ selectedSession.totalQuestions || 0 }} correct •
-                {{ formatSeconds(selectedSession.durationSeconds) }} •
                 {{ (selectedSession.skippedCards ?? selectedSession.skipped ?? 0) }} skipped
               </div>
             </div>

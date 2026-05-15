@@ -1,25 +1,25 @@
-import { Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { Router, ActivatedRoute } from '@angular/router';
 import { Location } from '@angular/common';
 import { FirebaseService } from '../../services/firebase.service';
 import { Firestore, doc, getDoc } from '@angular/fire/firestore';
-import { AlertController, LoadingController, ModalController, PopoverController, ViewWillEnter } from '@ionic/angular';
-import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
+import { AlertController, LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
 import { calculateAge, formatFullName } from '../../utils/patient-utils';
 import { ConfirmService } from '../../services/confirm.service';
-import { PatientModeToastService } from '../../services/patient-mode-toast.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 import { MediaService } from '../../services/media.service';
 import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
+import {
+  PROFILE_IMAGE_MAX_BYTES,
+  validateProfileImageDataUrl,
+} from '../../utils/profile-image-validation.util';
 
 interface CaregiverInfo {
   name: string;
   email: string;
   phone?: string;
 }
-
-/** Same cap as account profile edit — keeps uploads fast and reliable. */
-const MAX_PROFILE_PHOTO_BYTES = 900_000;
 
 interface PatientInfo {
   firstName?: string;
@@ -39,7 +39,8 @@ interface PatientInfo {
   styleUrls: ['./profile.page.scss'],
   standalone: false
 })
-export class ProfilePage implements OnInit, ViewWillEnter {
+export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
+  private patientModeChangedListener?: (e: Event) => void;
   
   caregiverInfo: CaregiverInfo | null = null;
   patientInfo: PatientInfo | null = null;
@@ -49,6 +50,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   patientId = '';
   patientDocId = '';
   patientPhotoUploadBusy = false;
+  /** Compressed data URL pending user confirmation (same pattern as add-flashcard image confirm). */
+  pendingPatientPhotoPrepared: string | null = null;
+  isPatientPhotoPreviewOpen = false;
   showPatientEditPhotoMenu = false;
   editBirthdayPickerOpen = false;
 
@@ -70,9 +74,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     private router: Router,
     private route: ActivatedRoute,
     private alertCtrl: AlertController,
-    private modalCtrl: ModalController,
     private confirmService: ConfirmService,
-    private patientModeToast: PatientModeToastService,
+    public patientMode: PatientModeService,
+    private cdr: ChangeDetectorRef,
     private popoverCtrl: PopoverController,
     private loadingCtrl: LoadingController,
     private mediaService: MediaService,
@@ -81,12 +85,24 @@ export class ProfilePage implements OnInit, ViewWillEnter {
 
   ngOnInit() {
     void this.refreshProfileScreen();
-    this.checkPatientMode();
+    this.syncPatientMode();
+
+    this.patientModeChangedListener = (e: Event) => {
+      this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
+      this.cdr.markForCheck();
+    };
+    window.addEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+  }
+
+  ngOnDestroy(): void {
+    if (this.patientModeChangedListener) {
+      window.removeEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+    }
   }
 
   async ionViewWillEnter() {
     await this.refreshProfileScreen();
-    this.checkPatientMode();
+    this.syncPatientMode();
     await this.maybeOpenEditFromQuery();
   }
 
@@ -115,99 +131,17 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     this.location.back();
   }
 
-  async onPatientModeToggle() {
-    if (!this.isPatientMode) {
-      // Trying to enter patient mode
-      await this.enablePatientMode();
-      return;
-    }
-    // Already in patient mode - prompt to exit
-    await this.promptExitPatientMode();
+  onPatientModeNavTap(): void {
+    void this.patientMode.onNavTap().then(() => this.syncPatientMode());
   }
 
-  private async enablePatientMode() {
-    try {
-      const currentUser = this.firebaseService.getCurrentUser();
-      if (!currentUser) {
-        this.router.navigate(['/settings']).catch(err => {
-          console.error('Navigation to settings failed from profile page:', err);
-        });
-        return;
-      }
-
-      const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-
-      if (!savedPin) {
-        const go = await this.confirmService.confirm({
-          title: 'Password required',
-          message: 'Create a caregiver password in Settings first.',
-          confirmText: 'Go to Settings',
-          cancelText: 'Cancel'
-        });
-        if (go) {
-          this.router.navigate(['/settings']).catch(err => {
-            console.error('Navigation to settings failed from profile page:', err);
-          });
-        }
-        return;
-      }
-
-      const ok = await this.confirmService.confirm({
-        title: 'Enter Patient Mode?',
-        message: 'You will need your caregiver password to exit Patient Mode.',
-        confirmText: 'Continue',
-        cancelText: 'Cancel'
-      });
-      if (!ok) return;
-
-      try {
-        localStorage.setItem('pendingPatientMode', 'true');
-      } catch {}
-      this.router.navigate(['/home']).catch(err => {
-        console.error('Navigation to home failed from profile page:', err);
-      });
-    } catch (err) {
-      console.error('Error enabling patient mode from profile page:', err);
-    }
+  onPatientModeNavLongPress(): void {
+    void this.patientMode.onNavLongPress().then(() => this.syncPatientMode());
   }
 
-  private async promptExitPatientMode() {
-    const currentUser = this.firebaseService.getCurrentUser();
-    if (!currentUser) {
-      return;
-    }
-
-    const modal = await this.modalCtrl.create({
-      component: PasswordEntryModalComponent,
-      cssClass: 'app-password-entry-sheet',
-      componentProps: {
-        title: 'Exit Patient Mode',
-        message: 'Enter your caregiver password to return to standard mode.',
-        primaryButtonText: 'Unlock',
-        fields: [
-          {
-            key: 'pin',
-            label: 'Password',
-            placeholder: 'Enter password',
-            maxlength: 32,
-            autocomplete: 'off',
-          },
-        ],
-      },
-    });
-    await modal.present();
-    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
-    if (!data?.confirmed || !data.values) return;
-    const entered = (data.values['pin'] || '').trim();
-    const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-    if (entered === savedPin) {
-      this.isPatientMode = false;
-      localStorage.setItem('patientMode', 'false');
-      await this.patientModeToast.showStandardModeOn();
-      window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
-    } else {
-      void this.confirmService.notify('That password doesn’t match.', 'Try again');
-    }
+  private syncPatientMode(): void {
+    this.isPatientMode = this.patientMode.isPatientModeEnabled();
+    this.cdr.markForCheck();
   }
 
   private async loadProfileData() {
@@ -554,7 +488,13 @@ export class ProfilePage implements OnInit, ViewWillEnter {
 
   onPatientAvatarClick(ev: Event): void {
     ev.stopPropagation();
-    if (this.isPatientMode || this.patientPhotoUploadBusy) return;
+    if (this.isPatientMode || this.patientPhotoUploadBusy || this.isPatientPhotoPreviewOpen) return;
+    void this.presentPatientPhotoActionSheet(ev);
+  }
+
+  onPatientHeaderPhotoTap(ev: Event): void {
+    ev.stopPropagation();
+    if (this.isPatientMode || this.patientPhotoUploadBusy || this.isPatientPhotoPreviewOpen) return;
     void this.presentPatientPhotoActionSheet(ev);
   }
 
@@ -578,12 +518,12 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   }
 
   private async presentPatientPhotoActionSheet(ev: Event): Promise<void> {
-    if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode) return;
+    if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode || this.isPatientPhotoPreviewOpen)
+      return;
 
-    const hasPhoto = !!this.getPatientPhotoUrl();
     const pop = await this.popoverCtrl.create({
       component: PatientDashboardMenuPopoverComponent,
-      componentProps: { variant: 'photo', hasPhoto },
+      componentProps: { variant: 'photoSimple', hasPhoto: !!this.getPatientPhotoUrl() },
       event: ev,
       showBackdrop: true,
       translucent: true,
@@ -593,9 +533,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     });
     await pop.present();
     const { data } = await pop.onDidDismiss<string>();
-    if (data === 'upload') void this.savePatientPhotoFromSource('file');
-    else if (data === 'camera') void this.savePatientPhotoFromSource('camera');
-    else if (data === 'gallery') void this.savePatientPhotoFromSource('gallery');
+    if (data === 'camera') void this.preparePatientPhotoFromSource('camera');
+    else if (data === 'gallery') void this.preparePatientPhotoFromSource('gallery');
+    else if (data === 'removePhoto') void this.removePatientProfilePhoto();
   }
 
   private async dismissPatientPhotoLoading(
@@ -612,8 +552,22 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     }
   }
 
-  private async savePatientPhotoFromSource(source: 'camera' | 'gallery' | 'file'): Promise<void> {
-    if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode) return;
+  cancelPatientPhotoPreview(): void {
+    this.pendingPatientPhotoPrepared = null;
+    this.isPatientPhotoPreviewOpen = false;
+  }
+
+  async confirmPatientPhotoPreview(): Promise<void> {
+    const prepared = this.pendingPatientPhotoPrepared;
+    if (!prepared || !this.patientDocId || this.isPatientMode) return;
+    this.pendingPatientPhotoPrepared = null;
+    this.isPatientPhotoPreviewOpen = false;
+    await this.commitPatientPhotoUpload(prepared);
+  }
+
+  private async preparePatientPhotoFromSource(source: 'camera' | 'gallery' | 'file'): Promise<void> {
+    if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode || this.isPatientPhotoPreviewOpen)
+      return;
 
     let dataUrl: string | null = null;
     try {
@@ -634,6 +588,12 @@ export class ProfilePage implements OnInit, ViewWillEnter {
 
     if (!dataUrl) return;
 
+    const imageCheck = validateProfileImageDataUrl(dataUrl);
+    if (!imageCheck.ok) {
+      await this.confirmService.notify(imageCheck.message, 'Invalid photo');
+      return;
+    }
+
     this.patientPhotoUploadBusy = true;
     try {
       let prepared: string;
@@ -647,46 +607,52 @@ export class ProfilePage implements OnInit, ViewWillEnter {
         return;
       }
 
-      let loading: Awaited<ReturnType<LoadingController['create']>> | undefined;
-      try {
-        loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
-        await loading.present();
-        await new Promise<void>((r) => setTimeout(() => r(), 50));
+      this.pendingPatientPhotoPrepared = prepared;
+      this.isPatientPhotoPreviewOpen = true;
+    } finally {
+      this.patientPhotoUploadBusy = false;
+    }
+  }
 
-        const ownerCgId = this.firebaseService.getPatientDataCaregiverId();
-        const url = await this.firebaseService.updatePatientProfilePhoto(
-          this.patientDocId,
-          prepared,
-          ownerCgId
-        );
+  private async commitPatientPhotoUpload(prepared: string): Promise<void> {
+    if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode) return;
 
-        this.patientInfo = { ...(this.patientInfo || {}), photo: url };
-        const selectedPatientId = localStorage.getItem('selectedPatientId');
-        if (!selectedPatientId) {
-          try {
-            const raw = localStorage.getItem('patientDetails');
-            const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-            localStorage.setItem(
-              'patientDetails',
-              JSON.stringify({ ...prev, photo: url })
-            );
-          } catch {
-            /* ignore */
-          }
-        }
+    this.patientPhotoUploadBusy = true;
+    let loading: Awaited<ReturnType<LoadingController['create']>> | undefined;
+    try {
+      loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
+      await loading.present();
+      await new Promise<void>((r) => setTimeout(() => r(), 50));
 
+      const ownerCgId = this.firebaseService.getPatientDataCaregiverId();
+      const url = await this.firebaseService.updatePatientProfilePhoto(
+        this.patientDocId,
+        prepared,
+        ownerCgId
+      );
+
+      this.patientInfo = { ...(this.patientInfo || {}), photo: url };
+      const selectedPatientId = localStorage.getItem('selectedPatientId');
+      if (!selectedPatientId) {
         try {
-          window.dispatchEvent(new CustomEvent('user-profile-updated'));
+          const raw = localStorage.getItem('patientDetails');
+          const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+          localStorage.setItem('patientDetails', JSON.stringify({ ...prev, photo: url }));
         } catch {
           /* ignore */
         }
-      } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : 'Failed to upload profile photo.';
-        await this.confirmService.notify(msg, 'Couldn’t save photo');
-      } finally {
-        await this.dismissPatientPhotoLoading(loading);
       }
+
+      try {
+        window.dispatchEvent(new CustomEvent('user-profile-updated'));
+      } catch {
+        /* ignore */
+      }
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to upload profile photo.';
+      await this.confirmService.notify(msg, 'Couldn’t save photo');
     } finally {
+      await this.dismissPatientPhotoLoading(loading);
       this.patientPhotoUploadBusy = false;
     }
   }
@@ -727,19 +693,20 @@ export class ProfilePage implements OnInit, ViewWillEnter {
 
   onPatientEditTakePhoto(): void {
     this.closePatientEditPhotoMenu();
-    void this.savePatientPhotoFromSource('camera');
+    void this.preparePatientPhotoFromSource('camera');
   }
 
   onPatientEditChoosePhoto(): void {
     this.closePatientEditPhotoMenu();
-    void this.savePatientPhotoFromSource('gallery');
+    void this.preparePatientPhotoFromSource('gallery');
   }
 
   /** Profile photo is optional — clear stored photo from Firestore and UI. */
   async removePatientProfilePhoto(): Promise<void> {
     this.closePatientEditPhotoMenu();
     const hasPhoto = !!(this.getPatientPhotoUrl() || '').trim();
-    if (!hasPhoto || !this.patientDocId || this.isPatientMode || this.patientPhotoUploadBusy) return;
+    if (!hasPhoto || !this.patientDocId || this.isPatientMode || this.patientPhotoUploadBusy || this.isPatientPhotoPreviewOpen)
+      return;
 
     const ok = await this.confirmService.confirm({
       title: 'Remove profile photo?',
@@ -893,9 +860,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   }
 
   private checkPatientMode() {
-    
-    const patientMode = localStorage.getItem('patientMode');
-    this.isPatientMode = patientMode === 'true';
+    this.syncPatientMode();
   }
 
   private async loadPatientAccessJoinCode(): Promise<void> {
@@ -931,7 +896,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
 
   private async compressPhotoForProfile(dataUrl: string): Promise<string> {
     if (!dataUrl) return dataUrl;
-    if (this.dataUrlByteLength(dataUrl) <= MAX_PROFILE_PHOTO_BYTES) return dataUrl;
+    if (this.dataUrlByteLength(dataUrl) <= PROFILE_IMAGE_MAX_BYTES) return dataUrl;
 
     const reencode = async (quality: number, maxW: number): Promise<string> => {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -961,7 +926,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     for (let i = 0; i < 8; i++) {
       const next = await reencode(quality, maxW);
       best = next;
-      if (this.dataUrlByteLength(next) <= MAX_PROFILE_PHOTO_BYTES) return next;
+      if (this.dataUrlByteLength(next) <= PROFILE_IMAGE_MAX_BYTES) return next;
       quality = Math.max(0.5, quality - 0.08);
       maxW = Math.max(520, Math.round(maxW * 0.88));
     }

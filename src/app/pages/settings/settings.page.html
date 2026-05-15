@@ -17,136 +17,6 @@
       </div>
     </app-global-header>
     
-    <div class="cute-card password-card password-card--compact settings-card--always-open">
-      <div class="password-compact-bar">
-        <div class="password-compact-bar__lead">
-          <div class="password-compact-bar__icon-ring" aria-hidden="true">
-            <ion-icon name="lock-closed-outline"></ion-icon>
-          </div>
-          <span class="password-compact-bar__title">Patient mode password</span>
-        </div>
-        <span class="status-badge pin-status-badge" [class.active]="hasPin">
-          {{ hasPin ? 'Active' : 'Not set' }}
-        </span>
-      </div>
-
-      <div class="section-content section-content--visible section-content--password-tight">
-        <div class="password-section password-section--compact">
-          
-          <div class="password-priority-callout" *ngIf="!hasPin && !isEditingPassword">
-            <ion-icon name="key-outline" aria-hidden="true"></ion-icon>
-            <span><strong>Set a password</strong>. Required to leave Patient Mode. Use 4 to 32 characters.</span>
-          </div>
-
-          <div class="form-field form-field--pin-readonly" *ngIf="hasPin && !isEditingPassword">
-            <ion-label class="pin-field-label">Current password</ion-label>
-            <div class="input-group input-group--readonly">
-              <span class="password-value-readonly">{{ showMasked ? maskedPin : revealedPin }}</span>
-              <ion-button fill="clear" type="button" (click)="toggleMask()" class="eye-btn pin-eye-btn">
-                <ion-icon [name]="showMasked ? 'eye-outline' : 'eye-off-outline'"></ion-icon>
-              </ion-button>
-            </div>
-          </div>
-          
-          
-          <div class="password-actions password-actions--inline" *ngIf="!isEditingPassword">
-            <ion-button
-              fill="outline"
-              (click)="promptRemovePin()"
-              *ngIf="hasPin"
-              class="password-action-btn password-action-btn--remove">
-              Remove
-            </ion-button>
-            <ion-button (click)="startPasswordEdit()" class="primary-btn password-action-btn">
-              {{ hasPin ? 'Change' : 'Set password' }}
-            </ion-button>
-          </div>
-          
-          
-          <form (ngSubmit)="savePin()" #pinForm="ngForm" class="password-form" *ngIf="isEditingPassword">
-            <div class="form-field" *ngIf="hasPin">
-              <ion-label>Current Password</ion-label>
-              <div class="input-group">
-                <ion-input
-                  [type]="showCurrent ? 'text' : 'password'"
-                  [(ngModel)]="form.currentPin"
-                  name="currentPin"
-                  placeholder="Enter current password"
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  required>
-                </ion-input>
-                <ion-button fill="clear" type="button" (click)="showCurrent = !showCurrent" class="eye-btn pin-eye-btn">
-                  <ion-icon [name]="showCurrent ? 'eye-off-outline' : 'eye-outline'"></ion-icon>
-                </ion-button>
-              </div>
-            </div>
-            
-            <div class="form-field">
-              <ion-label>New Password</ion-label>
-              <div class="input-group">
-                <ion-input
-                  [type]="showNew ? 'text' : 'password'"
-                  [(ngModel)]="form.newPin"
-                  name="newPin"
-                  placeholder="Enter new password (4-32 characters)"
-                  minlength="4"
-                  maxlength="32"
-                  autocomplete="new-password"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  required>
-                </ion-input>
-                <ion-button fill="clear" type="button" (click)="showNew = !showNew" class="eye-btn pin-eye-btn">
-                  <ion-icon [name]="showNew ? 'eye-off-outline' : 'eye-outline'"></ion-icon>
-                </ion-button>
-              </div>
-            </div>
-            
-            <div class="form-field">
-              <ion-label>Confirm New Password</ion-label>
-              <div class="input-group">
-                <ion-input
-                  [type]="showConfirm ? 'text' : 'password'"
-                  [(ngModel)]="form.confirmPin"
-                  name="confirmPin"
-                  placeholder="Re-enter new password"
-                  minlength="4"
-                  maxlength="32"
-                  autocomplete="new-password"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  required>
-                </ion-input>
-                <ion-button fill="clear" type="button" (click)="showConfirm = !showConfirm" class="eye-btn pin-eye-btn">
-                  <ion-icon [name]="showConfirm ? 'eye-off-outline' : 'eye-outline'"></ion-icon>
-                </ion-button>
-              </div>
-            </div>
-            
-            <div class="form-actions form-actions--inline-end">
-              <ion-button
-                fill="outline"
-                (click)="cancelPasswordEdit()"
-                [disabled]="saving"
-                type="button"
-                class="cancel-btn form-action-btn">
-                Cancel
-              </ion-button>
-              <ion-button type="submit" [disabled]="saving" class="primary-btn form-action-btn">
-                {{ hasPin ? 'Update' : 'Set password' }}
-              </ion-button>
-            </div>
-          </form>
-          
-          <div class="password-hint password-hint--secondary" *ngIf="hasPin || isEditingPassword">
-            <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
-            <span>4 to 32 characters. Not the same as your account login password.</span>
-          </div>
-        </div>
-      </div>
-    </div>
 
     <div class="cute-card change-password-card settings-ion-card-row" (click)="changePassword()" role="button" tabindex="0">
       <div class="change-password-row">
@@ -193,7 +63,7 @@
                 </div>
               </div>
               <div class="trusted-family-context__body">
-                <span class="trusted-family-context__eyebrow">You’re inviting for</span>
+                <span class="trusted-family-context__eyebrow">Youâ€™re inviting for</span>
                 <span class="trusted-family-context__name">{{ trustedFamilyPatientLabel }}</span>
                 <button type="button" class="trusted-family-context__link" (click)="confirmGoToPatientsForSwitch()">
                   Switch patient in Patients tab
@@ -215,7 +85,7 @@
           <div class="trusted-family-send" *ngIf="trustedFamilyPatientId">
             <p class="trusted-family-send__steps">
               <strong>1.</strong> Type their email or phone, the same one they used for ALALA.<br />
-              <strong>2.</strong> Tap send. They’ll see the request and can accept.<br />
+              <strong>2.</strong> Tap send. Theyâ€™ll see the request and can accept.<br />
               <strong>Tip:</strong> Each patient also has a permanent access code on <strong>Patient Profile</strong>; trusted family can enter that code on <strong>My Patients</strong> to request access (you approve or decline).
             </p>
 
@@ -228,7 +98,7 @@
                     inputmode="email"
                     [(ngModel)]="trustedFamilyContact"
                     name="trustedFamilyContact"
-                    placeholder="e.g. name@email.com or 09…"
+                    placeholder="e.g. name@email.com or phone number"
                     autocomplete="off">
                   </ion-input>
                 </div>
@@ -341,7 +211,7 @@
       <span class="nav-label">Progress</span>
     </div>
 
-    <div class="nav-item caregiver-mode" (click)="onPatientModeToggle()">
+    <div class="nav-item caregiver-mode" (click)="onPatientModeNavTap()">
       <div class="nav-icon caregiver-icon">
         <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
       </div>
@@ -366,9 +236,15 @@
 
 <div class="patient-bottom-nav" *ngIf="isPatientMode">
   <div class="nav-container">
-    <div class="nav-item caregiver-mode active" (click)="onPatientModeToggle()">
+    <div
+      class="nav-item caregiver-mode active caregiver-mode--locked"
+      appLongPress
+      [appLongPressDisabled]="!isPatientMode"
+      (appLongPress)="onPatientModeNavLongPress()"
+      (click)="onPatientModeNavTap()"
+      aria-label="Caregiver. Press and hold for 3 seconds to disable Patient Mode.">
       <div class="nav-icon caregiver-icon">
-        <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
+        <ion-icon name="lock-closed-outline"></ion-icon>
       </div>
       <span class="nav-label">Caregiver</span>
     </div>

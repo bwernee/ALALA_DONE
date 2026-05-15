@@ -22,22 +22,23 @@
   height: 100%;
   position: relative;
   -webkit-text-size-adjust: 100%;
-  /* Allow native Ionic scrolling (Android especially). */
-  --overflow: auto;
+  /* One-screen gameplay: study 1×3 stack, recall 2×3 grid (no page scroll). */
+  --overflow: hidden;
 }
 
 .container {
   display: flex;
   flex-direction: column;
-  /* Let content grow; `ion-content` should handle scrolling. */
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   width: 100%;
   max-width: 520px;
   margin-inline: auto;
-  padding: 8px 12px max(10px, env(safe-area-inset-bottom));
-  gap: 6px;
+  padding: 6px 10px max(14px, calc(env(safe-area-inset-bottom) + 6px));
+  gap: 4px;
   position: relative;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
 /* Stack gameplay under the header — avoid vertically centering (large empty gaps) */
@@ -49,6 +50,7 @@
   align-items: stretch;
   justify-content: flex-start;
   padding-top: 0;
+  overflow: hidden;
 }
 
 /* Make the main gameplay panel use the full available height (esp. recall selection). */
@@ -59,47 +61,166 @@
   flex-direction: column;
 }
 
-/* Let grids expand, but allow content to scroll on small screens. */
+/* Grids fill panel height; cards size from column width (no page scroll). */
 .stage > .panel .grid {
   flex: 1;
   min-height: 0;
 }
 
-/* Force no scrolling for this feature */
 :host ::ng-deep ion-content.mrc-content::part(scroll) {
-  overflow: auto !important;
+  overflow: hidden !important;
+}
+
+.grid {
+  display: grid;
+  gap: clamp(6px, 1.8vw, 10px);
+  justify-content: stretch;
+  align-content: start;
+  width: 100%;
+}
+
+/* Study grid default: 3 columns (result review). Challenge study overrides below. */
+.grid-study {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+}
+
+/* Challenge study phase only: 1 column — mas gamay aron makita ang Done */
+.panel--play .grid-study {
+  grid-template-columns: 1fr;
+  max-width: min(132px, 36vw);
+  margin-inline: auto;
+  justify-items: stretch;
+  gap: clamp(4px, 1.1vw, 6px);
+}
+
+/* Result screen: keep 3-up review */
+.grid.grid-study.result-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 100%;
+  justify-items: stretch;
+}
+
+/* Recall: 2 columns (6 cards = 3 rows), moderate width */
+.grid-recall {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: center;
+  max-width: min(300px, 90vw);
+  margin-inline: auto;
+  gap: clamp(6px, 1.6vw, 9px);
 }
 
 .panel {
   background: #fff;
-  border-radius: clamp(16px, 3.5vw, 20px);
+  border-radius: clamp(14px, 3vw, 18px);
   border: none;
   box-shadow:
     0 2px 8px rgba(17, 24, 39, 0.06),
     0 12px 28px rgba(17, 24, 39, 0.08),
     0 0 0 1px rgba(var(--app-primary-rgb), 0.08);
-  padding: clamp(12px, 3vw, 16px);
+  padding: clamp(10px, 2.5vw, 14px);
   width: min(560px, 94vw);
   margin-inline: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Study + recall: tunga ang instructions ug pics; duol ang Done / Submit sa grid */
+.panel--play {
+  justify-content: flex-start;
+  align-items: stretch;
+  text-align: center;
+  overflow: hidden;
+}
+
+.panel__play-inner {
+  width: 100%;
+  max-width: 100%;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panel--play .panel-title,
+.panel--play .instruction {
+  width: 100%;
+  max-width: 22rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.panel--play .btn-col {
+  margin-top: 10px;
+  padding-top: 0;
+  padding-bottom: max(2px, env(safe-area-inset-bottom));
+  width: 100%;
+  align-self: stretch;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.panel--play .grid.grid-study,
+.panel--play .grid.grid-recall {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 0;
+}
+
+.panel--play .grid.grid-study {
+  align-self: center;
+  width: 100%;
+}
+
+.panel--play .grid.grid-recall {
+  align-self: center;
+  width: 100%;
+  max-width: min(300px, 90vw);
+}
+
+/* Dili na mag-stretch ang grid ngadto sa ubos — duol na ang button sa pics */
+.stage > .panel.panel--play .grid {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.panel--play .feedback:not(.visible) {
+  display: none;
+}
+
+.panel--play .feedback.visible {
+  display: flex;
+  margin-bottom: 4px;
 }
 
 .panel-title {
-  margin: 0 0 6px;
-  font-size: clamp(1.15rem, 4vw, 1.35rem);
+  margin: 0 0 4px;
+  font-size: clamp(1.02rem, 3.6vw, 1.28rem);
   font-weight: 800;
   color: var(--app-primary);
   text-align: center;
   line-height: 1.2;
   letter-spacing: -0.02em;
+  flex-shrink: 0;
 }
 
 .instruction {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   color: #5c5c5c;
-  font-size: clamp(13px, 3.2vw, 15px);
+  font-size: clamp(12px, 2.9vw, 14px);
   font-weight: 600;
   text-align: center;
-  line-height: 1.5;
+  line-height: 1.4;
+  flex-shrink: 0;
 }
 
 .instruction-list {
@@ -124,6 +245,76 @@
   margin-bottom: 6px;
 }
 
+/* Result phase: tunga ang label, pics, ug buttons */
+.panel--result {
+  text-align: center;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.panel__result-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+  justify-content: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panel--result .panel-title {
+  width: 100%;
+  max-width: 22rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.panel--result .result-review {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: 2px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 0;
+}
+
+.panel--result .result-review__label {
+  text-align: center;
+  width: 100%;
+  max-width: 22rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.panel--result .result-grid {
+  max-width: min(288px, 88vw);
+  width: 100%;
+  margin-inline: auto;
+  margin-bottom: 0;
+}
+
+.stage > .panel.panel--result .grid {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.panel--result .btn-col {
+  margin-top: 8px;
+  padding-top: 0;
+  padding-bottom: max(2px, env(safe-area-inset-bottom));
+  width: 100%;
+  max-width: min(22rem, 92vw);
+  margin-inline: auto;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
 .study-card--wrong {
   border-color: rgba(239, 68, 68, 0.35);
   box-shadow:
@@ -138,54 +329,55 @@
     0 8px 20px rgba(245, 158, 11, 0.10);
 }
 
-.grid {
-  display: grid;
-  gap: 10px;
-  justify-content: center;
-  align-content: start;
+/* Result: sayop nga napili — pula nga border, gamay ra (dili kaayo baga) */
+.study-card--wrong-pick {
+  border: 1px solid rgba(211, 47, 47, 0.92);
+  box-shadow: 0 2px 6px rgba(229, 57, 53, 0.14);
 }
 
-.grid-study {
-  grid-template-columns: repeat(3, minmax(96px, 1fr));
+.panel--result .result-review--picks {
+  margin-top: 4px;
 }
 
-.grid-recall {
-  grid-template-columns: repeat(3, minmax(96px, 1fr));
+.panel--result .result-review--correct {
+  margin-top: 4px;
 }
 
-@media (max-width: 420px) {
-  .grid-study {
-    grid-template-columns: repeat(2, minmax(110px, 1fr));
-  }
-  .grid-recall {
-    grid-template-columns: repeat(2, minmax(110px, 1fr));
-  }
+.panel--result .result-review--picks .result-review__label,
+.panel--result .result-review--correct .result-review__label {
+  margin-bottom: 4px;
 }
 
 .study-card,
 .recall-card {
-  border-radius: clamp(16px, 4vw, 18px);
+  position: relative;
+  border-radius: clamp(12px, 3.2vw, 16px);
   border: 1px solid rgba(var(--app-primary-rgb), 0.1);
   background: #fff;
   box-shadow:
     0 2px 8px rgba(17, 24, 39, 0.05),
     0 8px 20px rgba(var(--app-primary-rgb), 0.08);
   aspect-ratio: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow: hidden;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
-.mrc-face__img {
-  width: 82%;
-  height: 82%;
-  max-width: 120px;
-  max-height: 120px;
-  object-fit: contain;
+/* Personal + Quick: parehas — square tile, cover crop */
+.study-card .mrc-face__img,
+.recall-card .mrc-face__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
   object-position: center;
   display: block;
   pointer-events: none;
-  filter: drop-shadow(0 6px 14px rgba(17, 24, 39, 0.12));
 }
 
 .recall-card {
@@ -193,6 +385,7 @@
   padding: 0;
   cursor: pointer;
   transition: transform 0.15s ease;
+  display: block;
 }
 
 .recall-card:active {
@@ -200,8 +393,11 @@
 }
 
 .recall-card.selected {
-  border-color: rgba(0, 184, 148, 0.55);
+  border: 4px solid rgba(0, 168, 118, 0.95);
   background: rgba(208, 244, 222, 1);
+  box-shadow:
+    0 0 0 1px rgba(0, 184, 148, 0.35),
+    0 4px 16px rgba(0, 150, 110, 0.28);
 }
 
 .recall-card.blocked {
@@ -213,17 +409,18 @@
   background: rgba(var(--app-primary-rgb), 0.1);
   border: 1px solid rgba(var(--app-primary-rgb), 0.16);
   border-radius: 999px;
-  padding: 8px 14px;
+  padding: 6px 12px;
   color: var(--app-primary);
-  font-size: 14px;
+  font-size: clamp(12px, 3vw, 13px);
   font-weight: 700;
   text-align: center;
-  min-height: 38px;
+  min-height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
   visibility: hidden;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
+  flex-shrink: 0;
 }
 
 .feedback.visible {
@@ -313,13 +510,13 @@
 }
 
 ion-button.big-btn {
-  --border-radius: clamp(16px, 4vw, 18px);
-  --padding-top: 14px;
-  --padding-bottom: 14px;
+  --border-radius: clamp(14px, 3.5vw, 18px);
+  --padding-top: 12px;
+  --padding-bottom: 12px;
   --background: linear-gradient(145deg, var(--app-primary-shade, var(--app-primary)), var(--app-primary));
   --background-activated: var(--app-primary);
   --box-shadow: none;
-  font-size: 18px;
+  font-size: clamp(16px, 4vw, 18px);
   font-weight: 800;
   text-transform: none;
 }
@@ -331,8 +528,10 @@ ion-button.secondary {
 
 .btn-col {
   display: grid;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  flex-shrink: 0;
 }
 
 .panel > ion-button.big-btn {

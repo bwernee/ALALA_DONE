@@ -1,5 +1,5 @@
-<ion-content class="lavender-content brain-games-content" [scrollY]="true" fullscreen>
-  <div class="lavender-container brain-games-wrap">
+<ion-content class="lavender-content brain-games-content" [scrollY]="false" [forceOverscroll]="false" fullscreen>
+  <div class="lavender-container brain-games-wrap brain-games-wrap--hub">
     <app-global-header>
       <div gh-left>
         <ion-buttons>
@@ -62,7 +62,7 @@
         </span>
       </a>
 
-      <a class="brain-game-row" routerLink="/memory-recall-challenge" role="listitem">
+      <a class="brain-game-row" routerLink="/memory-recall" role="listitem">
         <div class="brain-game-row__icon brain-game-row__icon--thumb" aria-hidden="true">
           <img
             src="assets/brain-games/memory-recall.png"
@@ -95,13 +95,19 @@
           <ion-icon name="play"></ion-icon>
         </span>
       </a>
-    </div>
 
-    <section class="brain-encourage-card" aria-label="Encouragement">
-      <h2 class="brain-encourage-card__title">Keep it up, {{ greetingName }}!</h2>
-      <p class="brain-encourage-card__copy">
-        Even a few minutes helps. Stop when you want.
-      </p>
-    </section>
+      <a class="brain-game-row" routerLink="/memory-flip" role="listitem">
+        <div class="brain-game-row__icon brain-game-row__icon--deep" aria-hidden="true">
+          <ion-icon name="copy-outline"></ion-icon>
+        </div>
+        <div class="brain-game-row__body">
+          <h2 class="brain-game-row__title">Memory Flip</h2>
+          <p class="brain-game-row__desc">Match gentle picture pairs</p>
+        </div>
+        <span class="brain-game-row__play" aria-hidden="true">
+          <ion-icon name="play"></ion-icon>
+        </span>
+      </a>
+    </div>
   </div>
 </ion-content>

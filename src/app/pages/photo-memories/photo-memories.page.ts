@@ -1,5 +1,6 @@
 import { Component, OnDestroy, OnInit, ChangeDetectorRef, NgZone, ViewChild, ElementRef } from '@angular/core';
-import { AlertController } from '@ionic/angular';
+import { AlertController, LoadingController } from '@ionic/angular';
+import { withDeletingSpinner } from '../../utils/delete-loading.util';
 import { Router } from '@angular/router';
 import { FirebaseService } from '../../services/firebase.service';
 import { Location } from '@angular/common';
@@ -113,6 +114,7 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
    constructor(
     private alertCtrl: AlertController,
+    private loadingCtrl: LoadingController,
     private router: Router,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
@@ -780,84 +782,46 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   }
 
   private async performDelete(cardsToDelete: UnifiedCard[]) {
-    
-    
-    
-    
-    this.isDeleting = true;
-    
-    
     const cardsToDeleteIds = cardsToDelete.map(card => card.id);
     cardsToDeleteIds.forEach(id => this.deletedCardIds.add(id));
-    
-    try {
-      
-      const beforeCount = this.cards.length;
-      
-      
-      this.cards = this.cards.filter(card => !cardsToDeleteIds.includes(card.id));
-      const afterCount = this.cards.length;
+    this.isDeleting = true;
 
-      this.rebuildPhotoAlbums();
-      
-      
-      
-      this.selectedCards.clear();
-      this.isSelectionMode = false;
-      
-      // Close the detail modal after delete
-      this.closeDetailView();
-      
-      this.forceCompleteUIUpdate();
-      
-      
-      this.debugUIState();
-      
-      
-      for (const card of cardsToDelete) {
-        
-        await this.deleteCardFromStorage(card);
-      }
-      
-      
-      await new Promise(resolve => setTimeout(resolve, 100));
-      
-      
-      const remainingDeletedCards = this.cards.filter(card => cardsToDeleteIds.includes(card.id));
-      if (remainingDeletedCards.length > 0) {
-        console.warn('️ Some cards were not removed from UI:', remainingDeletedCards.map(c => c.id));
-        
+    try {
+      await withDeletingSpinner(this.loadingCtrl, async () => {
         this.cards = this.cards.filter(card => !cardsToDeleteIds.includes(card.id));
+        this.rebuildPhotoAlbums();
+        this.selectedCards.clear();
+        this.isSelectionMode = false;
+        this.closeDetailView();
         this.forceCompleteUIUpdate();
-      }
-      
+
+        for (const card of cardsToDelete) {
+          await this.deleteCardFromStorage(card);
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 100));
+
+        const remainingDeletedCards = this.cards.filter(card => cardsToDeleteIds.includes(card.id));
+        if (remainingDeletedCards.length > 0) {
+          this.cards = this.cards.filter(card => !cardsToDeleteIds.includes(card.id));
+          this.forceCompleteUIUpdate();
+        }
+
+        await this.verifyDeletion(cardsToDelete);
+        this.clearCache();
+      });
+
       await this.toast(`Deleted ${cardsToDelete.length} memories`, 'success');
-      
-      
-      
-      await this.verifyDeletion(cardsToDelete);
-      
-      
-      this.clearCache();
-      
-      
-      this.isDeleting = false;
-      
-      
+
       setTimeout(() => {
         cardsToDeleteIds.forEach(id => this.deletedCardIds.delete(id));
-        
-      }, 60000); 
-      
+      }, 60000);
     } catch (error) {
       console.error(' Error deleting memories:', error);
       await this.toast('Error deleting memories', 'danger');
-      
-      
-      this.isDeleting = false;
-      
-      
       cardsToDeleteIds.forEach(id => this.deletedCardIds.delete(id));
+    } finally {
+      this.isDeleting = false;
     }
   }
 

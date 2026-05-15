@@ -15,9 +15,11 @@
   --ion-text-color: var(--app-text);
   font-family: 'Poppins', sans-serif;
   position: relative;
-  --overflow: scroll !important;
-  overflow: auto !important;
+  --overflow: hidden !important;
+  overflow: hidden !important;
   height: 100% !important;
+  display: flex;
+  flex-direction: column;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -37,6 +39,20 @@
   width: 100%;
   position: relative;
   z-index: 1;
+}
+
+/* One viewport: no inner scroll; tighter bottom pad for fixed footer */
+.lavender-container.home-screen-wrap.home-screen-wrap--v2 {
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  flex: 1 1 auto;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+  padding-bottom: max(88px, calc(72px + env(safe-area-inset-bottom, 0px))) !important;
+  gap: clamp(10px, 2.8vw, 16px);
+  justify-content: flex-start;
+  align-content: flex-start;
 }
 
 /* Home profile tap target (same shell as other pages via app-global-header) */
@@ -154,28 +170,29 @@ app-global-header .welcome-icon {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1fr;
-  min-height: min(300px, 62vw);
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 32vw);
+  align-items: center;
+  min-height: clamp(118px, 31vw, 152px);
 
   @media (min-width: 400px) {
-    grid-template-columns: minmax(0, 1fr) minmax(168px, 1.05fr);
-    min-height: clamp(200px, 36vw, 260px);
+    grid-template-columns: minmax(0, 1fr) minmax(132px, 36vw);
+    min-height: clamp(128px, 28vw, 168px);
   }
 }
 
 .home-action-hub__copy {
   position: relative;
   z-index: 2;
-  padding: clamp(22px, 5vw, 32px) clamp(18px, 4.5vw, 28px);
+  padding: clamp(12px, 3.2vw, 22px) clamp(12px, 3.2vw, 22px);
   text-align: left;
   background: transparent;
 }
 
 .home-action-hub__badge {
   display: inline-block;
-  padding: 8px 16px;
+  padding: 5px 11px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   font-style: italic;
   letter-spacing: 0.04em;
@@ -185,13 +202,13 @@ app-global-header .welcome-icon {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.28);
-  margin-bottom: 16px;
+  margin-bottom: 8px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
 }
 
 .home-action-hub__title {
-  margin: 0 0 12px;
-  font-size: clamp(1.5rem, 5.2vw, 1.85rem);
+  margin: 0 0 6px;
+  font-size: clamp(1.2rem, 4.4vw, 1.55rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.08;
@@ -200,21 +217,25 @@ app-global-header .welcome-icon {
 }
 
 .home-action-hub__desc {
-  margin: 0 0 24px;
-  font-size: clamp(0.92rem, 3.2vw, 1.03rem);
+  margin: 0 0 10px;
+  font-size: clamp(0.78rem, 2.7vw, 0.9rem);
   font-weight: 500;
-  line-height: 1.55;
+  line-height: 1.45;
   color: rgba(255, 255, 255, 0.94);
   max-width: 22rem;
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.15);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .home-action-hub__cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 16px 32px;
-  border-radius: 18px;
+  padding: 10px 18px;
+  border-radius: 14px;
   text-decoration: none;
   color: #fff;
   background: linear-gradient(180deg, #a855f7 0%, #7c3aed 38%, #5b21b6 100%);
@@ -228,9 +249,9 @@ app-global-header .welcome-icon {
 }
 
 .home-action-hub__cta-text {
-  font-size: 0.8rem;
+  font-size: 0.68rem;
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
@@ -245,7 +266,8 @@ app-global-header .welcome-icon {
 
 .home-action-hub__visual {
   position: relative;
-  min-height: clamp(180px, 42vw, 240px);
+  align-self: stretch;
+  min-height: clamp(104px, 28vw, 140px);
   overflow: hidden;
   isolation: isolate;
 }
@@ -266,15 +288,15 @@ app-global-header .welcome-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(14px, 3.5vw, 26px) clamp(8px, 2.5vw, 18px);
+  padding: clamp(6px, 2vw, 14px) clamp(4px, 1.5vw, 12px);
   box-sizing: border-box;
   background: transparent;
 }
 
 @media (min-width: 400px) {
   .home-action-hub__visual-img-wrap {
-    padding-left: clamp(6px, 1.8vw, 14px);
-    padding-right: clamp(6px, 1.8vw, 16px);
+    padding-left: clamp(4px, 1.4vw, 12px);
+    padding-right: clamp(4px, 1.4vw, 12px);
   }
 }
 
@@ -444,8 +466,10 @@ app-global-header .welcome-icon {
 .home-resources-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: clamp(14px, 3.5vw, 20px);
-  align-items: stretch;
+  gap: clamp(10px, 2.8vw, 16px);
+  align-items: start;
+  width: 100%;
+  flex: 0 0 auto;
 }
 
 /* Premium feature cards — white panels, soft depth, breathable spacing */
@@ -454,7 +478,12 @@ app-global-header .welcome-icon {
   flex-direction: column;
   align-items: stretch;
   text-align: center;
-  padding: clamp(16px, 4vw, 20px);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  aspect-ratio: 1 / 1;
+  height: auto;
+  padding: clamp(10px, 2.8vw, 14px);
   overflow: hidden;
   border-radius: clamp(20px, 5vw, 28px);
   background: #ffffff;
@@ -495,12 +524,12 @@ app-global-header .welcome-icon {
 
 /* Soft art well — solid pastel (dili checkerboard); illustration floats above */
 .home-resource-tile__art {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: clamp(120px, 32vw, 148px);
-  padding: clamp(10px, 2.5vw, 14px) 8px clamp(6px, 2vw, 10px);
+  min-height: 0;
+  padding: clamp(6px, 2vw, 10px) 6px clamp(4px, 1.5vw, 8px);
   margin: 0 0 4px;
   border-radius: clamp(14px, 3.5vw, 20px);
   background: linear-gradient(165deg, #fbf9ff 0%, #f3ecfa 45%, #efe8f7 100%);
@@ -512,6 +541,8 @@ app-global-header .welcome-icon {
   align-items: center;
   justify-content: center;
   width: 100%;
+  height: 100%;
+  max-height: 100%;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -539,7 +570,9 @@ app-global-header .welcome-icon {
 
 .home-resource-tile__img {
   width: 100%;
-  max-height: clamp(108px, 30vw, 138px);
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   object-position: center;
   display: block;
@@ -555,7 +588,7 @@ app-global-header .welcome-icon {
   align-items: center;
   justify-content: center;
   gap: 0;
-  padding: clamp(14px, 3.5vw, 18px) 4px 4px;
+  padding: clamp(8px, 2.2vw, 12px) 4px 2px;
   flex-shrink: 0;
 }
 
@@ -579,6 +612,23 @@ ion-content.lavender-content::part(scroll) {
   -webkit-overflow-scrolling: touch !important;
   height: auto !important;
   min-height: 100% !important;
+}
+
+/* Home: fixed layout, no scroll (overrides lavender scroll helpers above) */
+ion-content.lavender-content.home-screen-content {
+  --overflow: hidden !important;
+}
+
+ion-content.lavender-content.home-screen-content::part(scroll) {
+  overflow: hidden !important;
+  overflow-y: hidden !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  height: 100% !important;
+  min-height: 0 !important;
+  -webkit-overflow-scrolling: auto !important;
 }
 
 

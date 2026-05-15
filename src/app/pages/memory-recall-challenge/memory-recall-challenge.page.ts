@@ -1,7 +1,7 @@
 // Angular core: Component decorator + lifecycle hook types
 import { Component, OnDestroy } from '@angular/core';
 // Navigation service (lakaw gikan niini nga page padung lain route)
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 // Ionic: dialogs + page lifecycle (pag-sulod sa screen → fresh game kung gikan Brain Games)
 import { AlertController, ViewWillEnter } from '@ionic/angular';
 // App service para ma-connect sa Firebase / patient context
@@ -9,6 +9,8 @@ import { FirebaseService } from '../../services/firebase.service';
 // Helper para ma-save ang game session results (Progress tracking)
 import { ProgressPage } from '../progress/progress.page';
 import { ConfirmService } from '../../services/confirm.service';
+import { MemoryRecallPersonalSessionService } from '../../services/memory-recall-personal-session.service';
+import { MEMORY_RECALL_QUICK_IMAGE_POOL } from '../../constants/memory-recall-quick-image-pool';
 
 
 // Unsa nga “screen/step” ang active karon (gipadagan sa HTML nga `*ngIf="phase === ..."`)
@@ -37,6 +39,14 @@ interface RecallCard {
   isCorrect?: boolean; // optional flag after submit (kung sakto ba gikan sa studyCards)
 }
 
+/** Result screen (imperfect): usa ka column = study slot — top/bottom aligned */
+interface ResultAlignedColumn {
+  yourSrc: string;
+  correctSrc: string;
+  /** True when top image is not the studied card for this slot (sayop — red border). */
+  yourWrong: boolean;
+}
+
 @Component({
   selector: 'app-memory-recall-challenge',
   templateUrl: './memory-recall-challenge.page.html',
@@ -44,6 +54,15 @@ interface RecallCard {
   standalone: false,
 })
 export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
+  /** `quick` = built-in pictures (3 study / 6 recall). `personal` = caregiver photos only (3 study / 6 recall). */
+  private mode: 'quick' | 'personal' = 'quick';
+  /** For personal mode: caregiver-selected image URLs (6–9); study uses 3, recall adds 3 distractors from the rest. */
+  private personalSourcePool: string[] | null = null;
+
+  get isPersonalMode(): boolean {
+    return this.mode === 'personal';
+  }
+
   // =============================================================================
   // Duwa = 4 nga "pages" (parehas sa `phase` sa HTML). Sunod-sunod ni sa flow:
   //   1) study        — tan-awa ang 3 pictures
@@ -56,21 +75,8 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   // --- PAGE 1 — STUDY (unang screen sa round) ---
   // Lista sa 3 image paths nga kinahanglan tan-awon sa study phase
   studyCards: string[] = [];
-  /** Fixed catalog — each round picks a random subset in `startNewRound` / deck build. */
-  private readonly imagePool = [
-    'assets/memory-recall/apple.png',
-    'assets/memory-recall/moon.png',
-    'assets/memory-recall/car.png',
-    'assets/memory-recall/tulips.png',
-    'assets/memory-recall/blocks.png',
-    'assets/memory-recall/clock.png',
-    'assets/memory-recall/beach-ball.png',
-    'assets/memory-recall/socks.png',
-    'assets/memory-recall/butterfly.png',
-    'assets/memory-recall/sewing-machine.png',
-    'assets/memory-recall/dog.png',
-    'assets/memory-recall/cat.png',
-  ];
+  /** Quick mode: built-in catalog under `assets/memory-recall/`. */
+  private readonly imagePool = MEMORY_RECALL_QUICK_IMAGE_POOL;
 
   // --- PAGE 2 — DISTRACTION (ikaduhang screen: color match) ---
   distractionType: DistractionType = 'color';
@@ -91,6 +97,8 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   recallCards: RecallCard[] = [];
   // Lista sa IDs nga napili na sa recall (para ma-limit ang pilian)
   selectedAnswers: number[] = [];
+  /** Order the user tapped cards on (last 3 kept in sync when they change picks) — for result review row. */
+  private selectionOrderIds: number[] = [];
 
   // --- PAGE 4 — RESULT (ikaupat nga screen) + data para sa save ---
   score = 0; // pila ka sakto nga napili
@@ -101,6 +109,10 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   correctAnswerCards: string[] = [];
   missedAnswerCards: string[] = [];
   wrongPickedCards: string[] = [];
+  /** Imperfect run only: three submitted picks in tap order, `wrong` = not in study set. */
+  resultUserPicks: { src: string; wrong: boolean }[] = [];
+  /** Imperfect run: columns follow study order — sakto nga napili naka-align sa correct sa ubos. */
+  resultAlignedColumns: ResultAlignedColumn[] = [];
 
   // --- SHARED (gigamit sa daghan nga step) ---
   isBusy = false; // i-lock ang buttons para di ma-double tap
@@ -110,9 +122,11 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
 
   constructor(
     private router: Router, // page navigation
+    private route: ActivatedRoute,
     private alertCtrl: AlertController, // confirmation dialogs
     private firebaseService: FirebaseService, // dependency para ma-save ang session
-    private confirmService: ConfirmService
+    private confirmService: ConfirmService,
+    private memoryRecallPersonalSession: MemoryRecallPersonalSessionService
   ) {}
 
   // =============================================================================
@@ -124,6 +138,18 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   }
 
   ionViewWillEnter() {
+    const modeParam = this.route.snapshot.queryParamMap.get('mode');
+    this.mode = modeParam === 'personal' ? 'personal' : 'quick';
+    if (this.isPersonalMode) {
+      const srcs = this.memoryRecallPersonalSession.getPersonalGameSources();
+      if (!srcs || srcs.length < 6) {
+        void this.router.navigate(['/memory-recall-personal']);
+        return;
+      }
+      this.personalSourcePool = srcs.length > 9 ? srcs.slice(0, 9) : [...srcs];
+    } else {
+      this.personalSourcePool = null;
+    }
     // Pag-open niini nga game gikan Brain Games (o bisan unsang pag-balik dinhi): always “Ready?” — dili magpadayon sa recall/distraction nga gihuman sa miaging sulod
     this.resetToReadyScreen();
     void this.presentReadyIntroModal();
@@ -132,7 +158,7 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   async onBackTapped() {
     // If the round hasn't started yet (still at the initial "Ready?" state), exit immediately.
     if (this.phase === 'study' && (this.studyCards || []).length === 0) {
-      this.leaveToBrainGames();
+      this.leaveToMemoryRecallSelection();
       return;
     }
 
@@ -143,15 +169,14 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
       message: 'If you leave now, your current round will reset. Next time you open this game, it will start over.',
       buttons: [
         { text: 'Continue', role: 'cancel' },
-        { text: 'Back to Brain Games', handler: () => this.leaveToBrainGames() },
+        { text: 'Back to Memory Recall', handler: () => this.leaveToMemoryRecallSelection() },
       ],
     });
     await alert.present();
   }
 
-  backToBrainGames() {
-    // Result → Brain Games: i-clear gihapon para sunod nga sulod fresh gihapon
-    this.leaveToBrainGames();
+  backToMemoryRecallSelection() {
+    this.leaveToMemoryRecallSelection();
   }
 
   /** I-reset ang tanan ngadto sa initial “Ready?” screen (`studyCards` walay sulod) — walay mid-game nga ma-save. */
@@ -170,6 +195,9 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.correctAnswerCards = [];
     this.missedAnswerCards = [];
     this.wrongPickedCards = [];
+    this.resultUserPicks = [];
+    this.resultAlignedColumns = [];
+    this.selectionOrderIds = [];
     this.distractionType = 'color';
     this.distractionPrompt = '';
     this.distractionCompleted = false;
@@ -177,9 +205,13 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.referenceColorId = 'red';
   }
 
-  private leaveToBrainGames() {
+  /** Exit challenge → Memory Recall choice screen (Quick vs Personal), not Brain Games. */
+  private leaveToMemoryRecallSelection() {
+    if (this.isPersonalMode) {
+      this.memoryRecallPersonalSession.clear();
+    }
     this.resetToReadyScreen();
-    void this.router.navigate(['/brain-games']);
+    void this.router.navigate(['/memory-recall']);
   }
 
   private async presentReadyIntroModal(): Promise<void> {
@@ -187,22 +219,32 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     if (this.phase !== 'study') return;
     if ((this.studyCards || []).length !== 0) return;
 
+    const lines = this.isPersonalMode
+      ? [
+          'Read this first:',
+          '',
+          '• Study 3 of your photos (no timer).',
+          '• Do a quick calm color match.',
+          '• Pick the same 3 photos from 6 choices (your other photos mixed in).',
+        ]
+      : [
+          'Read this first:',
+          '',
+          '• Study 3 cards (no timer).',
+          '• Do a quick calm color match.',
+          '• Pick the same 3 cards you saw earlier.',
+        ];
+
     const ok = await this.confirmService.confirm({
       title: 'Ready?',
-      message: [
-        'Read this first:',
-        '',
-        '• Study 3 cards (no timer).',
-        '• Do a quick calm color match.',
-        '• Pick the same 3 cards you saw earlier.',
-      ].join('\n'),
+      message: lines.join('\n'),
       confirmText: 'Start',
       cancelText: 'Back',
       showDismiss: true,
     });
 
     if (!ok) {
-      this.leaveToBrainGames();
+      this.leaveToMemoryRecallSelection();
       return;
     }
 
@@ -222,8 +264,8 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.feedbackMessage = '';
     this.isPerfectRun = false;
 
-    // Pili-a ang 3 random images gikan sa `imagePool` (walay timer = calm)
-    this.studyCards = this.pickUniqueImages(3);
+    const studyN = 3;
+    this.studyCards = this.pickUniqueImages(studyN);
     this.recallCards = [];
     this.selectedAnswers = [];
     this.score = 0;
@@ -231,6 +273,9 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.correctAnswerCards = [];
     this.missedAnswerCards = [];
     this.wrongPickedCards = [];
+    this.resultUserPicks = [];
+    this.resultAlignedColumns = [];
+    this.selectionOrderIds = [];
 
     this.distractionCompleted = false;
     // I-prepare ang distraction (random color target) bisan wala pa mo "Done" sa study
@@ -248,9 +293,13 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.feedbackMessage = '';
   }
 
-  // `count` = pila ka pictures ang ipakita sa study phase (karon fixed = 3)
+  /** Study phase: `count` images (3). Personal = from caregiver pool only; quick = built-in pool. */
   private pickUniqueImages(count: number): string[] {
-    // Randomized study set
+    if (this.isPersonalMode && (this.personalSourcePool?.length || 0) > 0) {
+      const pool = this.personalSourcePool as string[];
+      const n = Math.min(count, pool.length);
+      return this.shuffle([...pool]).slice(0, n);
+    }
     return this.shuffle([...this.imagePool]).slice(0, count);
   }
 
@@ -320,20 +369,35 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   }
 
   private buildRecallDeck() {
-    // 3 sakto + 3 distractors = 6 total (para nice grid sa UI)
-    const correct = [...this.studyCards]; // copy sa study images (mosud sa recall pool)
-    const distractors = this.imagePool.filter(e => !correct.includes(e)); // kuha ug mga picture nga wala sa study
+    const correct = [...this.studyCards];
 
-    // 3 studied + 3 distractors = 6 cards (clean 3×2 grid).
-    const deckEmojis = this.shuffle([...correct, ...distractors.slice(0, 3)]); // mix ug shuffle ang final 6 cards
+    if (!this.isPersonalMode) {
+      const distractors = this.imagePool.filter(e => !correct.includes(e));
+      const deckEmojis = this.shuffle([...correct, ...distractors.slice(0, 3)]);
+      this.recallCards = deckEmojis.map((emoji, idx) => ({
+        id: idx,
+        emoji,
+        isSelected: false,
+      }));
+      this.selectedAnswers = [];
+      this.selectionOrderIds = [];
+      return;
+    }
 
-    // `emoji` = image path sa card; `idx` = 0..5 nga ID para ma-link ang tap gikan HTML
+    const pool = this.personalSourcePool || [];
+    const others = pool.filter(e => !correct.includes(e));
+    const distractors = this.shuffle([...others]).slice(0, 3);
+    if (distractors.length < 3) {
+      console.warn('Personal recall: expected ≥6 images in pool for 3 study + 3 distractors.');
+    }
+    const deckEmojis = this.shuffle([...correct, ...distractors]);
     this.recallCards = deckEmojis.map((emoji, idx) => ({
       id: idx,
       emoji,
       isSelected: false,
     }));
     this.selectedAnswers = [];
+    this.selectionOrderIds = [];
   }
 
   // `cardId` = `RecallCard.id` gikan sa template click (kung unsa nga card ang gi-tap)
@@ -355,6 +419,11 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     }
 
     card.isSelected = !card.isSelected;
+    if (card.isSelected) {
+      this.selectionOrderIds.push(cardId);
+    } else {
+      this.selectionOrderIds = this.selectionOrderIds.filter(id => id !== cardId);
+    }
     // Keep a simple list of selected IDs so we can enforce limits easily
     this.selectedAnswers = this.recallCards.filter(c => c.isSelected).map(c => c.id);
   }
@@ -386,6 +455,14 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
     this.missedAnswerCards = missed.slice(0);
     this.wrongPickedCards = falseSelected.map(c => c.emoji);
 
+    this.resultUserPicks = this.selectionOrderIds
+      .map((id) => this.recallCards.find((c) => c.id === id))
+      .filter((c): c is RecallCard => !!c)
+      .map((c) => ({
+        src: c.emoji,
+        wrong: !this.studyCards.includes(c.emoji),
+      }));
+
     this.recallCards.forEach(c => {
       // `c` = usa ka recall card; i-flag ang `isCorrect` para makita sa result UI kung sakto ba ang image gikan study
       c.isCorrect = this.studyCards.includes(c.emoji);
@@ -393,6 +470,12 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
 
     const percent = Math.round((this.score / this.studyCards.length) * 100); // overall accuracy sa recall
     this.isPerfectRun = percent === 100;
+    if (this.isPerfectRun) {
+      this.resultUserPicks = [];
+      this.resultAlignedColumns = [];
+    } else {
+      this.buildResultAlignedColumns();
+    }
 
     // NOTE: Kani kay gamay nga message lang while still in recall phase (mobalik blank later).
     // Ang "dagko nga title" sa RESULT screen anaa sa `.page.html` (pero pareho gihapon encouragement style).
@@ -413,6 +496,22 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
   // =============================================================================
   // PAGE 4 — RESULT
   // =============================================================================
+  /** Imperfect result: study order columns — sakto nga card naka-align sa ubos; sayop nga slot gipuno sa wrong pick. */
+  private buildResultAlignedColumns(): void {
+    const study = this.correctAnswerCards;
+    const picked = new Set(this.recallCards.filter((c) => c.isSelected).map((c) => c.emoji));
+    const wrongQueue = this.resultUserPicks.filter((r) => r.wrong).map((r) => r.src);
+
+    this.resultAlignedColumns = study.map((correctSrc) => {
+      if (picked.has(correctSrc)) {
+        return { yourSrc: correctSrc, correctSrc, yourWrong: false };
+      }
+      const w = wrongQueue.shift();
+      const yourSrc = w ?? correctSrc;
+      return { yourSrc, correctSrc, yourWrong: yourSrc !== correctSrc };
+    });
+  }
+
   playAgain() {
     // Result -> bag-ong round (balik sa study)
     this.startNewRound();
@@ -439,9 +538,12 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
       this.studyCards.length > 0 ? Number((recallDurationSeconds / this.studyCards.length).toFixed(1)) : 0;
 
     const toLabel = (asset: string): string => {
-      const parts = (asset || '').split('/');
+      const a = asset || '';
+      if (a.startsWith('data:image')) return 'Personal photo';
+      if (/^https?:\/\//i.test(a) && !a.includes('/assets/memory-recall/')) return 'Personal photo';
+      const parts = a.split('/');
       const last = parts[parts.length - 1] || '';
-      const base = last.replace(/\\.[a-z0-9]+$/i, '');
+      const base = last.replace(/\.[a-z0-9]+$/i, '');
       return base.replace(/[-_]+/g, ' ').trim() || asset;
     };
 
@@ -459,6 +561,8 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
 
     return {
       category: 'memory-recall-challenge',
+      /** Split Quick vs Personal on the Statistics accuracy chart. */
+      memoryRecallMode: this.mode,
       // Canonical fields used by statistics/progress pages
       totalQuestions: this.studyCards.length, // Study Set Size
       correctAnswers: this.score, // Correct Answers

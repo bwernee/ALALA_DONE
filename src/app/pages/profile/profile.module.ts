@@ -6,6 +6,7 @@ import { IonicModule } from '@ionic/angular';
 
 import { ProfilePageRoutingModule } from './profile-routing.module';
 import { SharedModule } from '../../shared/shared.module';
+import { LongPressDirective } from '../../shared/directives/long-press.directive';
 
 import { ProfilePage } from './profile.page';
 import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
@@ -16,6 +17,7 @@ import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/pati
     FormsModule,
     IonicModule,
     SharedModule,
+    LongPressDirective,
     ProfilePageRoutingModule,
     PatientDashboardMenuPopoverComponent
   ],

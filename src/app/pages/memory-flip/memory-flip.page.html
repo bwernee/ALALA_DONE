@@ -1,0 +1,68 @@
+<ion-content
+  class="mf-content lavender-content"
+  [class.mf-content--silhouettes-skin]="phase === 'menu' || phase === 'complete'"
+  fullscreen
+  [scrollY]="false">
+  <div class="container">
+    <app-global-header>
+      <div gh-left>
+        <ion-buttons>
+          <ion-button class="back-btn" fill="clear" (click)="onBackTapped()">
+            <ion-icon name="arrow-back-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </div>
+      <div gh-center>
+        <div class="app-header__body">
+          <h1 class="app-header__title">Memory Flip</h1>
+          <p class="app-header__subtitle">Gentle matching, your own pace</p>
+        </div>
+      </div>
+    </app-global-header>
+
+    <div class="stage">
+      <!-- Menu / complete: empty stage while intro confirm or result overlay shows -->
+      <div *ngIf="phase === 'menu' || phase === 'complete'" class="menu-placeholder" aria-hidden="true"></div>
+
+      <!-- PLAY: only render grid when a full deck is ready -->
+      <div *ngIf="phase === 'play' && cards.length === cardCount" class="panel panel--play fade-in">
+        <div class="panel__play-inner">
+          <h2 class="panel-title">Find the pairs</h2>
+          <p class="instruction">Tap two cards at a time. Take your time.</p>
+
+          <div class="mf-grid" role="group" aria-label="Memory cards">
+            <button
+              type="button"
+              class="mf-card"
+              *ngFor="let c of cards; trackBy: trackByCardId"
+              (click)="onCardTap(c)"
+              [class.mf-card--matched]="c.matched"
+              [attr.aria-label]="c.matched || c.faceUp ? 'Card: ' + c.emoji : 'Hidden card'">
+              <div class="mf-card-sq">
+                <div class="mf-flip" [class.mf-flip--flipped]="c.faceUp || c.matched">
+                  <div class="mf-face mf-face--concealed" aria-hidden="true"></div>
+                  <div class="mf-face mf-face--emoji" aria-hidden="true">{{ c.emoji }}</div>
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<!-- Same completion shell as Name That Memory / Category Match -->
+<div *ngIf="phase === 'complete'" class="result-overlay" role="dialog" aria-modal="true">
+  <div class="result-modal result-modal--light">
+    <div class="result-medallion result-medallion--light">
+      <ion-icon name="sparkles-outline" aria-hidden="true"></ion-icon>
+    </div>
+    <h2 class="result-title">You found every pair</h2>
+    <p class="encouragement">Nice and steady work. Stop whenever you like.</p>
+    <div class="game-actions">
+      <ion-button expand="block" class="btn-grad-purple" (click)="playAgain()">Play again</ion-button>
+      <ion-button expand="block" class="btn-grad-pink" (click)="backToBrainGames()">Exit</ion-button>
+    </div>
+  </div>
+</div>

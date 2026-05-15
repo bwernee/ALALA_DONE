@@ -1,4 +1,4 @@
-import { Component, OnInit, ViewChild, ElementRef, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild, ElementRef, ChangeDetectorRef } from '@angular/core';
 import { Location } from '@angular/common';
 import { Router } from '@angular/router';
 import { FirebaseService } from '../../services/firebase.service';
@@ -7,8 +7,10 @@ import {
   emptyCategoryStatsRows,
   filterSessionsForOverallStats,
 } from '../../utils/game-category-stats';
+import { buildStatsPayloadForFirebase } from '../../utils/sync-user-progress-stats';
 import { ToastController, AlertController } from '@ionic/angular';
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 
 
 @Component({
@@ -17,7 +19,8 @@ import { PatientFooterNavService } from '../../services/patient-footer-nav.servi
   styleUrls: ['./progress.page.scss'],
   standalone: false
 })
-export class ProgressPage implements OnInit {
+export class ProgressPage implements OnInit, OnDestroy {
+  private patientModeChangedListener?: (e: Event) => void;
   @ViewChild('accuracyChart', { static: false }) accuracyChart!: ElementRef;
 
   selectedPeriod: string = 'today';
@@ -65,7 +68,8 @@ export class ProgressPage implements OnInit {
     private router: Router,
     private alertCtrl: AlertController,
     private location: Location,
-    private patientFooterNav: PatientFooterNavService
+    private patientFooterNav: PatientFooterNavService,
+    public patientMode: PatientModeService
   ) {}
 
   goBack(): void {
@@ -86,7 +90,13 @@ export class ProgressPage implements OnInit {
     
     this.subscribeToGameSessions();
 
-    
+    this.syncPatientMode();
+    this.patientModeChangedListener = (e: Event) => {
+      this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
+      this.cdr.markForCheck();
+    };
+    window.addEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+
     window.addEventListener('user-logged-in', (e: any) => {
       
       this.loadProgressData();
@@ -98,7 +108,14 @@ export class ProgressPage implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    if (this.patientModeChangedListener) {
+      window.removeEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+    }
+  }
+
   ionViewWillEnter(): void {
+    this.syncPatientMode();
     // When navigating back to Progress (e.g., via tab), refresh the data automatically.
     void this.loadProgressData();
   }
@@ -801,13 +818,17 @@ export class ProgressPage implements OnInit {
     
     this.updateDateRangeText();
   }
-  checkPatientMode() {
-    const savedMode = localStorage.getItem('patientMode');
-    this.isPatientMode = savedMode === 'true';
+  onPatientModeNavTap(): void {
+    void this.patientMode.onNavTap().then(() => this.syncPatientMode());
   }
 
-  onPatientModeToggle() {
-    window.dispatchEvent(new CustomEvent('caregiver-toggle'));
+  onPatientModeNavLongPress(): void {
+    void this.patientMode.onNavLongPress().then(() => this.syncPatientMode());
+  }
+
+  private syncPatientMode(): void {
+    this.isPatientMode = this.patientMode.isPatientModeEnabled();
+    this.cdr.markForCheck();
   }
 
   navigateToPatientsDashboard() {
@@ -834,60 +855,13 @@ export class ProgressPage implements OnInit {
         allSessions = sessionsForUi || [];
       }
 
-      const overallForStore = this.buildOverallStatsFromSessions(allSessions);
-      const categoryForStore = buildGameCategoryStatsRows(allSessions);
-      const sorted = [...allSessions].sort(
-        (a, b) => (b.timestamp || b.createdAt || 0) - (a.timestamp || a.createdAt || 0)
-      );
-      const recentPreview = sorted.slice(0, 10);
-      const accuracyOverTime = this.calculateAccuracyOverTime(allSessions);
-
-      const statsData = {
-        overallStats: overallForStore,
-        categoryStats: categoryForStore,
-        recentSessions: recentPreview,
-        totalSessions: allSessions.length,
-        accuracyOverTime,
-      };
-
+      const statsData = buildStatsPayloadForFirebase(allSessions);
       await this.firebaseService.updateUserStats(statsData);
     } catch (error) {
       console.error('Failed to update Firebase stats:', error);
     }
   }
-  calculateAccuracyOverTime(sessions: any[]) {
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const weekStart = this.startOfCalendarWeek(now);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
 
-    const sessionInRange = (s: any, start: Date, end: Date) => {
-      const sessionDate = new Date(s.timestamp || s.createdAt || 0);
-      return !isNaN(sessionDate.getTime()) && sessionDate >= start && sessionDate <= end;
-    };
-
-    const calculateAccuracy = (filteredSessions: any[]) => {
-      if (filteredSessions.length === 0) return 0;
-      const totalQuestions = filteredSessions.reduce((sum, s) => sum + (s.totalQuestions || 0), 0);
-      const totalCorrect = filteredSessions.reduce((sum, s) => sum + (s.correctAnswers || 0), 0);
-      return totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
-    };
-
-    const todaySessions = sessions.filter(s => sessionInRange(s, todayStart, todayEnd));
-    const weekSessions = sessions.filter(s => sessionInRange(s, weekStart, todayEnd));
-    const monthSessions = sessions.filter(s => sessionInRange(s, monthStart, todayEnd));
-
-    return {
-      today: calculateAccuracy(todaySessions),
-      week: calculateAccuracy(weekSessions),
-      month: calculateAccuracy(monthSessions),
-      allTime: calculateAccuracy(sessions)
-    };
-  }
-    
-
-  
   static async saveGameSession(firebaseService: FirebaseService, sessionData: {
     category: string;
     totalQuestions: number;

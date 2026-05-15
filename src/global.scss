@@ -1,5 +1,25 @@
 @import './theme/empty-state-illustrated.scss';
 
+/*
+ * Password fields use a custom Ionic eye button. Browsers also draw their own reveal
+ * control (e.g. Edge/Chrome ::-ms-reveal, WebKit auto-fill key). Hide those so only
+ * one control appears at the trailing edge.
+ */
+ion-input input.native-input[type='password']::-ms-reveal,
+ion-input input.native-input[type='password']::-ms-clear {
+  display: none;
+}
+
+ion-input input.native-input[type='password']::-webkit-credentials-auto-fill-button,
+ion-input input.native-input[type='password']::-webkit-strong-password-auto-fill-button {
+  display: none !important;
+  visibility: hidden;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+  margin: 0;
+}
+
 /* Center illustrated empty states inside flex column shells (photo/video memories, etc.) */
 .memories-empty-shell {
   flex: 1;
@@ -859,6 +879,25 @@ ion-button.btn-grad-purple {
   opacity: 1;
 }
 
+/* Long-press unlock ring on Caregiver tab while Patient Mode is on */
+.long-press-host {
+  position: relative;
+}
+
+.long-press-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+}
+
+.caregiver-mode--locked .nav-icon {
+  position: relative;
+}
+
 .caregiver-bottom-nav .nav-item:hover,
 .patient-bottom-nav .nav-item:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -1565,6 +1604,7 @@ ion-modal.app-confirm-modal {
   --border-width: 0;
   --border-color: transparent;
   --box-shadow: none;
+  --backdrop-opacity: 0.42;
 }
 
 ion-modal.app-confirm-modal::part(content) {
@@ -1577,6 +1617,79 @@ ion-modal.app-confirm-modal::part(content) {
   height: fit-content;
   max-height: min(92vh, 640px);
   background: transparent !important;
+}
+
+/* Memory Recall — add photo preview confirm modal */
+ion-modal.mrap-preview-modal {
+  --background: #faf8ff;
+  --backdrop-opacity: 1;
+  --width: min(420px, 94vw);
+  --max-width: 94vw;
+  /* Shrink-wrap to content (title + image + buttons), cap on small screens */
+  --height: fit-content;
+  --max-height: min(88vh, 620px);
+  --border-radius: 20px;
+  --box-shadow: none;
+}
+
+/* Blur only the scrim — page behind the modal */
+ion-modal.mrap-preview-modal::part(backdrop) {
+  background: rgba(17, 24, 39, 0.45) !important;
+  opacity: 1 !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+/*
+ * Solid opaque card + own compositing layer so frosted backdrop never “bleeds”
+ * onto the preview (text, image, buttons stay sharp / “siga”).
+ */
+ion-modal.mrap-preview-modal::part(content) {
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  height: fit-content !important;
+  max-height: min(88vh, 620px) !important;
+  opacity: 1 !important;
+  filter: none !important;
+  isolation: isolate;
+  contain: layout style;
+  background: #faf8ff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  /* Promote above backdrop layer (WebKit / Capacitor compositing) */
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  box-shadow:
+    0 12px 48px rgba(17, 24, 39, 0.2),
+    0 0 0 1px rgba(var(--app-primary-rgb), 0.12) !important;
+  animation: none !important;
+}
+
+ion-modal.mrap-preview-modal ion-content.mrap-preview-ion-content {
+  --background: #faf8ff;
+  --overflow: hidden;
+  height: fit-content;
+  min-height: 0;
+  opacity: 1 !important;
+  filter: none !important;
+  isolation: isolate;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+ion-modal.mrap-preview-modal ion-content.mrap-preview-ion-content::part(background) {
+  background: #faf8ff !important;
+}
+
+ion-modal.mrap-preview-modal ion-content.mrap-preview-ion-content::part(scroll) {
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+ion-modal.mrap-preview-modal ion-button.secondary.big-btn {
+  --background: #ebe4f8;
+  --opacity: 1;
+  opacity: 1;
 }
 
 ion-popover {
@@ -1686,16 +1799,6 @@ ion-popover.compact-birthday-popover::part(content) {
 @import "@ionic/angular/css/typography.css";
 @import "@ionic/angular/css/display.css";
 
-
-/* Password entry modal (show/hide toggles for PIN & login password) */
-.app-password-entry-sheet ion-toolbar {
-  --background: #faf8ff;
-}
-
-.app-password-entry-sheet {
-  --border-radius: 18px 18px 0 0;
-  align-items: flex-end;
-}
 
 @import "@ionic/angular/css/padding.css";
 @import "@ionic/angular/css/float-elements.css";

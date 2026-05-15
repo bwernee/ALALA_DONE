@@ -6,6 +6,7 @@ import { IonicModule } from '@ionic/angular';
 
 import { SettingsPageRoutingModule } from './settings-routing.module';
 import { SharedModule } from '../../shared/shared.module';
+import { LongPressDirective } from '../../shared/directives/long-press.directive';
 
 import { SettingsPage } from './settings.page';
 
@@ -15,6 +16,7 @@ import { SettingsPage } from './settings.page';
     FormsModule,
     IonicModule,
     SharedModule,
+    LongPressDirective,
     SettingsPageRoutingModule
   ],
   declarations: [SettingsPage]

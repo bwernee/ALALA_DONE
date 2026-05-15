@@ -289,73 +289,13 @@
 }
 
 
-.result-overlay {
-  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.30));
-  display: flex; align-items: center; justify-content: center;
-  z-index: 1000;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  .result-modal {
-    background: white; 
-    border-radius: var(--app-modal-radius, 24px); 
-    padding: 32px; 
-    text-align: center;
-    max-width: 90%; 
-    box-shadow: none;
-    border: var(--app-modal-outline, 1.5px solid rgba(var(--app-primary-rgb), 0.38));
-    
-    
-    aspect-ratio: 1;
-    width: min(80vw, 80vh);
-    height: min(80vw, 80vh);
-    max-width: min(80vw, 80vh);
-    max-height: min(80vw, 80vh);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    &.result-modal--light {
-      background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-    }
-    .result-icon { font-size: 48px; margin-bottom: 16px; }
-    .result-title { font-size: 24px; font-weight: 700; margin-bottom: 8px; color: #1e293b; }
-    .result-subtitle { font-size: 16px; color: #64748b; margin-bottom: 24px; }
-    .correct-answer {
-      font-size: 16px;
-      color: #10b981;
-      font-weight: 600;
-      margin-bottom: 24px;
+@import '../../../theme/game-complete-overlay.shared.scss';
 
-      strong {
-        color: #10b981;
-        font-weight: 700;
-      }
-
-      &.answer-wrong {
-        color: #dc2626;
-
-        strong {
-          color: #dc2626;
-        }
-      }
-    }
-    .result-answer {
-      background: rgba(var(--app-primary-rgb), 0.1); border-radius: 12px; padding: 16px; margin-bottom: 24px;
-      .answer-label { font-size: 14px; color: #64748b; margin-bottom: 4px; }
-      .answer-value { font-size: 18px; font-weight: 700; color: #10b981; }
-    }
-    .btn-grad-purple {
-      --background: linear-gradient(135deg, var(--app-primary) 0%, var(--app-primary) 100%);
-      --color: white; --border-radius: 999px; --box-shadow: none;
-      font-weight: 600; height: 48px;
-      &:hover {
-        transform: translateY(-2px);
-      }
-    }
-  }
+.cm-screen.cm-screen--complete {
+  --ion-background-color: var(--app-bg-1);
+  --background: var(--app-bg-gradient);
+  background: var(--app-bg-gradient);
 }
-
 
 @media (max-width: 768px) {
   .game-container { padding: 0 12px; }
@@ -365,16 +305,6 @@
   }
   .options-grid { grid-template-columns: repeat(2, 1fr); }
   .game-card { padding: 16px; .game-icon { font-size: 28px; } h3 { font-size: 16px; } }
-  .result-modal { 
-    padding: 24px; 
-    margin: 10px;
-    
-    
-    width: min(85vw, 75vh);
-    height: min(85vw, 75vh);
-    max-width: min(85vw, 75vh);
-    max-height: min(85vw, 75vh);
-  }
 }
 
 @media (max-width: 480px) {
@@ -384,13 +314,4 @@
     .image-frame { max-height: min(36vh, 260px); }
   }
   .game-card { padding: 14px; }
-  .result-modal { 
-    padding: 20px;
-    
-    
-    width: min(90vw, 70vh);
-    height: min(90vw, 70vh);
-    max-width: min(90vw, 70vh);
-    max-height: min(90vw, 70vh);
-  }
 }

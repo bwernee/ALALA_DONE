@@ -1,4 +1,4 @@
-<ion-content class="mrc-content lavender-content" fullscreen>
+<ion-content class="mrc-content lavender-content" fullscreen [scrollY]="false">
   <div class="container">
     <app-global-header>
       <div gh-left>
@@ -11,23 +11,26 @@
       <div gh-center>
         <div class="app-header__body">
           <h1 class="app-header__title">Memory Recall Challenge</h1>
-          <p class="app-header__subtitle">Easy practice, your own pace</p>
+          <p class="app-header__subtitle" *ngIf="!isPersonalMode">Easy practice, your own pace</p>
+          <p class="app-header__subtitle" *ngIf="isPersonalMode">Playing with your family photos</p>
         </div>
       </div>
     </app-global-header>
 
     <div class="stage">
     <!-- STUDY -->
-    <div *ngIf="phase === 'study' && studyCards.length > 0" class="panel fade-in">
-      <h2 class="panel-title">Study these cards</h2>
-      <p class="instruction">Study at your own pace, then tap Done 😊</p>
-      <div class="grid grid-study">
-        <div class="study-card" *ngFor="let e of studyCards">
-          <img class="mrc-face__img" [src]="e" alt="" decoding="async" />
+    <div *ngIf="phase === 'study' && studyCards.length > 0" class="panel panel--play fade-in">
+      <div class="panel__play-inner">
+        <h2 class="panel-title">Study these cards</h2>
+        <p class="instruction">Study at your own pace, then tap Done 😊</p>
+        <div class="grid grid-study">
+          <div class="study-card" *ngFor="let e of studyCards">
+            <img class="mrc-face__img" [src]="e" alt="" decoding="async" />
+          </div>
         </div>
-      </div>
-      <div class="btn-col">
-        <ion-button class="big-btn" expand="block" (click)="doneStudying()">Done</ion-button>
+        <div class="btn-col">
+          <ion-button class="big-btn" expand="block" (click)="doneStudying()">Done</ion-button>
+        </div>
       </div>
     </div>
 
@@ -57,53 +60,79 @@
     </div>
 
     <!-- RECALL -->
-    <div *ngIf="phase === 'recall'" class="panel fade-in">
-      <h2 class="panel-title">Which cards did you see earlier?</h2>
-      <p class="instruction">
-        Select {{ studyCards.length }} cards. You can tap a card again to change your mind, then tap Submit when you are ready 😊
-      </p>
+    <div *ngIf="phase === 'recall'" class="panel panel--play fade-in">
+      <div class="panel__play-inner">
+        <h2 class="panel-title">Which cards did you see earlier?</h2>
+        <p class="instruction">
+          Select {{ studyCards.length }} cards. You can tap a card again to change your mind, then tap Submit when you are ready 😊
+        </p>
 
-      <div class="feedback" [class.visible]="!!feedbackMessage">{{ feedbackMessage || ' ' }}</div>
+        <div class="feedback" [class.visible]="!!feedbackMessage">{{ feedbackMessage || ' ' }}</div>
 
-      <div class="grid grid-recall">
-        <button
-          type="button"
-          class="recall-card"
-          *ngFor="let c of recallCards"
-          (click)="toggleRecallCard(c.id)"
-          [class.selected]="c.isSelected"
-          [class.blocked]="isBusy">
-          <img class="mrc-face__img" [src]="c.emoji" alt="" decoding="async" />
-        </button>
-      </div>
+        <div class="grid grid-recall">
+          <button
+            type="button"
+            class="recall-card"
+            *ngFor="let c of recallCards"
+            (click)="toggleRecallCard(c.id)"
+            [class.selected]="c.isSelected"
+            [class.blocked]="isBusy">
+            <img class="mrc-face__img" [src]="c.emoji" alt="" decoding="async" />
+          </button>
+        </div>
 
-      <div class="btn-col">
-        <ion-button
-          class="big-btn"
-          expand="block"
-          (click)="submitRecall()"
-          [disabled]="selectedAnswers.length !== studyCards.length || isBusy">
-          Submit answers
-        </ion-button>
+        <div class="btn-col">
+          <ion-button
+            class="big-btn"
+            expand="block"
+            (click)="submitRecall()"
+            [disabled]="selectedAnswers.length !== studyCards.length || isBusy">
+            Submit answers
+          </ion-button>
+        </div>
       </div>
     </div>
 
     <!-- RESULT -->
-    <div *ngIf="phase === 'result'" class="panel fade-in">
-      <h2 class="panel-title">{{ isPerfectRun ? 'Nice job! You remembered it well 💙' : 'Well done for trying 😊' }}</h2>
+    <div *ngIf="phase === 'result'" class="panel panel--result fade-in">
+      <div class="panel__result-inner">
+        <h2 class="panel-title">{{ isPerfectRun ? 'Nice job! You remembered it well 💙' : 'Well done for trying 😊' }}</h2>
 
-      <div class="result-review">
-        <p class="instruction"><strong>Correct answers:</strong></p>
-        <div class="grid grid-study result-grid">
-          <div class="study-card" *ngFor="let e of correctAnswerCards">
-            <img class="mrc-face__img" [src]="e" alt="" decoding="async" />
+        <div class="result-review" *ngIf="isPerfectRun">
+          <p class="instruction result-review__label"><strong>Correct answers:</strong></p>
+          <div class="grid grid-study result-grid">
+            <div class="study-card" *ngFor="let e of correctAnswerCards">
+              <img class="mrc-face__img" [src]="e" alt="" decoding="async" />
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="btn-col">
-        <ion-button class="big-btn" expand="block" (click)="playAgain()">Play Again</ion-button>
-        <ion-button class="big-btn secondary" expand="block" (click)="backToBrainGames()">Back to Menu</ion-button>
+        <ng-container *ngIf="!isPerfectRun">
+          <div class="result-review result-review--picks">
+            <p class="instruction result-review__label"><strong>Your answers:</strong></p>
+            <div class="grid grid-study result-grid result-grid--picks">
+              <div
+                class="study-card"
+                *ngFor="let col of resultAlignedColumns"
+                [class.study-card--wrong-pick]="col.yourWrong">
+                <img class="mrc-face__img" [src]="col.yourSrc" alt="" decoding="async" />
+              </div>
+            </div>
+          </div>
+          <div class="result-review result-review--correct">
+            <p class="instruction result-review__label"><strong>Correct answers:</strong></p>
+            <div class="grid grid-study result-grid">
+              <div class="study-card" *ngFor="let col of resultAlignedColumns">
+                <img class="mrc-face__img" [src]="col.correctSrc" alt="" decoding="async" />
+              </div>
+            </div>
+          </div>
+        </ng-container>
+
+        <div class="btn-col">
+          <ion-button class="big-btn" expand="block" (click)="playAgain()">Play Again</ion-button>
+          <ion-button class="big-btn secondary" expand="block" (click)="backToMemoryRecallSelection()">Back to Menu</ion-button>
+        </div>
       </div>
     </div>
     </div>

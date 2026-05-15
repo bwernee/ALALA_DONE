@@ -1,3 +1,6 @@
+import { trySaveFlashcardListToLocalStorage } from '../utils/flashcard-local-cache.util';
+import { extractFlashcardAudioFilename } from '../utils/flashcard-audio.util';
+import { cacheFlashcardAudioForCard } from '../utils/flashcard-audio-cache';
 import { Component, ViewChild, ElementRef, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
 import { Platform, ModalController, NavController, AlertController, ToastController, LoadingController } from '@ionic/angular';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -26,6 +29,7 @@ interface BuiltinCard {
   label: string;
   image: string | null; 
   audio: string | null;
+  audioPath?: string | null;
   duration: number;
 }
 
@@ -131,6 +135,11 @@ export class AddFlashcardPage implements OnInit {
     this.isMemoryRecallPictureMode = this.route.snapshot.queryParamMap.get('purpose') === 'memory-recall';
     this.memoryRecallEditPictureId = this.route.snapshot.queryParamMap.get('editPictureId') || null;
 
+    if (this.isMemoryRecallPictureMode && this.readPatientMode()) {
+      void this.router.navigate(['/memory-recall-personal'], { replaceUrl: true });
+      return;
+    }
+
     this.customCategories = this.getAllCategories();
 
     if (!this.isMemoryRecallPictureMode) {
@@ -184,6 +193,14 @@ export class AddFlashcardPage implements OnInit {
     // If the user leaves while recording (or dismisses the prompt), auto-stop and save up to current time.
     if (this.isRecording) {
       this.autoStopAndSaveRecording().catch(() => {});
+    }
+  }
+
+  private readPatientMode(): boolean {
+    try {
+      return localStorage.getItem('patientMode') === 'true';
+    } catch {
+      return false;
     }
   }
 
@@ -687,6 +704,7 @@ export class AddFlashcardPage implements OnInit {
       try { ctx.close(); } catch {}
       return this.audioBufferToWavDataUrl(audioBuffer);
     } catch {
+      // If WAV re-encoding fails, keep the original recording URL.
       return dataUrl;
     }
   }
@@ -1108,8 +1126,9 @@ export class AddFlashcardPage implements OnInit {
           return dataUrl; 
         }
       }
-      
-      return dataUrl;
+
+      // Never return base64/data: for audio — Firestore doc limit is 1MB.
+      return prefix === 'aud' ? '' : dataUrl;
     }
   }
 
@@ -1140,9 +1159,26 @@ export class AddFlashcardPage implements OnInit {
       }
     }
 
-    // For audio, keep as DataUrl if it's already base64
+    if (prefix === 'aud' && src.startsWith('blob:')) {
+      try {
+        const blob = await fetch(src).then((r) => r.blob());
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(fr.result as string);
+          fr.onerror = () => reject(new Error('read blob'));
+          fr.readAsDataURL(blob);
+        });
+        return await this.persistDataUrlToFilesystem(dataUrl, prefix, fallbackExt);
+      } catch (e) {
+        console.warn('Could not persist audio blob to filesystem', e);
+        return null;
+      }
+    }
+
+    // For audio, NEVER keep base64/data: in Firestore or localStorage.
+    // Convert it to a filesystem-backed URL so we stay below Firestore 1MB doc size limit.
     if (prefix === 'aud' && src.startsWith('data:')) {
-      return src;
+      return await this.persistDataUrlToFilesystem(src, prefix, fallbackExt);
     }
 
     // If already a persistent URL, keep it
@@ -1177,26 +1213,7 @@ export class AddFlashcardPage implements OnInit {
   }
 
   private trySaveWithTrim(key: string, arr: any[], minKeep = 1): void {
-    let copy = arr.slice();
-    while (copy.length >= minKeep) {
-      try {
-        localStorage.setItem(key, JSON.stringify(copy));
-        return;
-      } catch (e) {
-        // Newest cards are at the front (unshift). Drop oldest from the tail to keep recent uploads.
-        const remove = Math.min(3, copy.length - minKeep);
-        if (remove <= 0) break;
-        copy.splice(copy.length - remove, remove);
-        if (copy.length < minKeep) break;
-      }
-    }
-    try {
-      const keepNewest = copy.length >= minKeep ? copy.slice(0, minKeep) : arr.slice(0, minKeep);
-      localStorage.setItem(key, JSON.stringify(keepNewest));
-    } catch (e2) {
-      console.error('Still cannot save after trimming. Storage is full.', e2);
-      throw e2;
-    }
+    trySaveFlashcardListToLocalStorage(key, arr, minKeep);
   }
 
   
@@ -1369,13 +1386,19 @@ export class AddFlashcardPage implements OnInit {
       }
 
       
+      const audioSourceForCache = this.audio;
       let audioSrc: string | null = null;
       if (this.audio) {
         console.log(' Processing audio...');
-        if (this.audio.startsWith('data:')) {
-          audioSrc = this.audio;
-        } else {
-          audioSrc = await this.ensurePersistentSrc(this.audio, 'aud', 'm4a');
+        // IMPORTANT: never store base64/data: audio in Firestore.
+        // Base64 audio can easily exceed Firestore's 1MB document size limit
+        // and also blow up localStorage quota.
+        audioSrc = await this.ensurePersistentSrc(this.audio, 'aud', 'm4a');
+        if (!audioSrc) {
+          await this.presentErrorToast(
+            'Could not process the audio. Please record again or select a different audio file.'
+          );
+          return;
         }
         console.log(' Audio processed successfully');
       }
@@ -1384,10 +1407,12 @@ export class AddFlashcardPage implements OnInit {
       const structuredCategory =
         this.activeTarget === 'custom' ? 'custom-category' : this.category;
 
+      const audioPath = audioSrc ? extractFlashcardAudioFilename(audioSrc) : null;
       const flashcardData: any = {
         type: 'photo' as const,
         label: this.name.trim(),
         audio: audioSrc || null,
+        audioPath: audioPath || null,
         duration: this.audio ? this.audioDuration : 0,
         category: structuredCategory
       };
@@ -1426,6 +1451,10 @@ export class AddFlashcardPage implements OnInit {
         console.log(' Flashcard saved to Firebase with ID:', cardId);
       }
 
+      if (cardId && audioSourceForCache) {
+        void cacheFlashcardAudioForCard(cardId, audioSourceForCache);
+      }
+
       // Local storage persistence can be heavy (base64 JSON) and may freeze the UI on low-end devices.
       // Do it in the background so the user sees success + navigation immediately.
       queueMicrotask(() => {
@@ -1450,10 +1479,18 @@ export class AddFlashcardPage implements OnInit {
         typeof rawMessage === 'string' &&
         rawMessage.includes('property "src"') &&
         rawMessage.includes('longer than');
+      const isDocTooLarge =
+        typeof rawMessage === 'string' &&
+        (rawMessage.includes('exceeds the maximum allowed size') ||
+          rawMessage.includes('INVALID_ARGUMENT') && rawMessage.includes('1,048,576'));
 
       if (isSrcTooLarge) {
         await this.presentErrorToast(
           'Photo is still too large to upload. Please choose a smaller image (or take a new photo).'
+        );
+      } else if (isDocTooLarge) {
+        await this.presentErrorToast(
+          'Audio is too large to save in the cloud. Use a recording up to 60 seconds, or re-record a shorter clip.'
         );
       } else {
         await this.presentErrorToast(
@@ -1551,6 +1588,7 @@ export class AddFlashcardPage implements OnInit {
           label: this.name,
           image: imageSrc,
           audio: audioSrc || null,
+          audioPath: audioSrc ? extractFlashcardAudioFilename(audioSrc) : null,
           duration: this.audio ? this.audioDuration : 0
         };
         
@@ -1633,7 +1671,7 @@ export class AddFlashcardPage implements OnInit {
       }
 
       if (this.isMemoryRecallPictureMode) {
-        await this.router.navigate(['/memory-recall-challenge'], { replaceUrl: true });
+        await this.router.navigate(['/memory-recall-personal'], { replaceUrl: true });
         return;
       }
 

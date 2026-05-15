@@ -84,8 +84,8 @@
 
       
       <div class="area area-controls">
-        <div class="audio-shell" [class.audio-shell--no-audio]="!currentCard.audio">
-          <div class="audio-player" [class.audio-player--ghost]="!currentCard.audio">
+        <div class="audio-shell" [class.audio-shell--no-audio]="!currentCard.audio && !currentCard.audioPath">
+          <div class="audio-player" [class.audio-player--ghost]="!currentCard.audio && !currentCard.audioPath">
             <ion-button
               shape="round"
               size="small"
@@ -93,7 +93,7 @@
               color="primary"
               (click)="toggleAudio()"
               class="small-play-btn"
-              [disabled]="!currentCard.audio"
+              [disabled]="!audioReady"
               aria-label="Play memory audio">
               <ion-icon [name]="isPlaying ? 'pause' : 'play'"></ion-icon>
             </ion-button>
@@ -101,22 +101,22 @@
             <div class="audio-timeline">
               <ion-range
                 min="0"
-                [max]="currentCard.audio && duration > 0 ? duration : 1"
-                [value]="currentCard.audio ? currentTime : 0"
+                [max]="duration > 0 ? duration : 1"
+                [value]="currentTime"
                 (ionChange)="seekAudio($event)"
                 step="0.01"
                 color="primary"
                 class="audio-slider"
-                [disabled]="!currentCard.audio">
+                [disabled]="!audioReady">
               </ion-range>
               <div class="time-display">
-                <span>{{ formatTime(currentCard.audio ? currentTime : 0) }}</span>
-                <span>{{ formatTime(currentCard.audio ? duration : 0) }}</span>
+                <span>{{ formatTime(currentTime) }}</span>
+                <span>{{ formatTime(duration) }}</span>
               </div>
             </div>
           </div>
 
-          <div class="audio-shell__no-audio" *ngIf="!currentCard.audio" role="status">
+          <div class="audio-shell__no-audio" *ngIf="!currentCard.audio && !currentCard.audioPath" role="status">
             <span>No audio</span>
           </div>
         </div>

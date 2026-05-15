@@ -1,0 +1,331 @@
+import { Component, OnDestroy } from '@angular/core';
+import { Router } from '@angular/router';
+import { AlertController, ModalController, ViewWillEnter, ViewWillLeave } from '@ionic/angular';
+
+import {
+  MEMORY_FLIP_CARD_COUNT,
+  MEMORY_FLIP_EMOJI_POOL,
+  MEMORY_FLIP_PAIR_COUNT,
+} from './memory-flip.constants';
+import { ConfirmService } from '../../services/confirm.service';
+import { FirebaseService } from '../../services/firebase.service';
+import { ProgressPage } from '../progress/progress.page';
+
+type Phase = 'menu' | 'play' | 'complete';
+
+interface MemoryFlipCard {
+  id: number;
+  emoji: string;
+  faceUp: boolean;
+  matched: boolean;
+}
+
+@Component({
+  selector: 'app-memory-flip',
+  templateUrl: './memory-flip.page.html',
+  styleUrls: ['./memory-flip.page.scss'],
+  standalone: false,
+})
+export class MemoryFlipPage implements OnDestroy, ViewWillEnter, ViewWillLeave {
+  readonly emojiPool: readonly string[] = MEMORY_FLIP_EMOJI_POOL;
+  readonly pairCount = MEMORY_FLIP_PAIR_COUNT;
+  readonly cardCount = MEMORY_FLIP_CARD_COUNT;
+
+  phase: Phase = 'menu';
+  cards: MemoryFlipCard[] = [];
+
+  isBusy = false;
+  private flipBackTimeoutId: number | null = null;
+  private completeTimeoutId: number | null = null;
+  private firstPickId: number | null = null;
+
+  private introModalBusy = false;
+  private routeIntroMicrotaskQueued = false;
+  private viewLifecycleActive = false;
+
+  /** Progress / statistics (one saved row per completed round). */
+  private roundStartMs: number | null = null;
+  private wrongAttempts = 0;
+  private totalMoves = 0;
+
+  constructor(
+    private router: Router,
+    private alertCtrl: AlertController,
+    private confirmService: ConfirmService,
+    private modalCtrl: ModalController,
+    private firebaseService: FirebaseService,
+  ) {}
+
+  ngOnDestroy(): void {
+    this.clearFlipTimer();
+    this.clearCompleteTimer();
+  }
+
+  ionViewWillEnter(): void {
+    this.viewLifecycleActive = true;
+    this.resetToMenu();
+    this.enqueueIntroFromRouteEntry();
+  }
+
+  async ionViewWillLeave(): Promise<void> {
+    this.viewLifecycleActive = false;
+    await this.dismissTopConfirmModalIfAny();
+  }
+
+  get allMatched(): boolean {
+    return this.cards.length === this.cardCount && this.cards.every((c) => c.matched);
+  }
+
+  private resetToMenu(): void {
+    this.clearFlipTimer();
+    this.clearCompleteTimer();
+    this.phase = 'menu';
+    this.cards = [];
+    this.isBusy = false;
+    this.firstPickId = null;
+  }
+
+  /**
+   * Same pattern as Guess the Silhouettes: coalesce route enter so only one intro modal queues.
+   */
+  private enqueueIntroFromRouteEntry(): void {
+    if (!this.viewLifecycleActive || this.phase !== 'menu') return;
+    if (this.routeIntroMicrotaskQueued) return;
+    this.routeIntroMicrotaskQueued = true;
+    queueMicrotask(() => {
+      this.routeIntroMicrotaskQueued = false;
+      if (!this.viewLifecycleActive || this.phase !== 'menu') return;
+      void this.presentReadyIntroModal();
+    });
+  }
+
+  private async dismissTopConfirmModalIfAny(): Promise<void> {
+    try {
+      const top = await this.modalCtrl.getTop();
+      if (top) await top.dismiss();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Instructions = same ConfirmService sheet as Guess the Silhouettes (`app-confirm-modal`).
+   */
+  private async presentReadyIntroModal(): Promise<void> {
+    if (this.phase !== 'menu' || this.introModalBusy) return;
+    this.introModalBusy = true;
+    try {
+      const ok = await this.confirmService.confirm({
+        title: 'Ready to play?',
+        message: [
+          'Read this first:',
+          '',
+          `• You will see ${this.cardCount} cards with hidden pictures.`,
+          '• Tap two cards to try to find matching pairs.',
+          '• When two cards match, they stay open.',
+          '• No timer. Take your time.',
+          '',
+          'Take your time. There is no timer.',
+        ].join('\n'),
+        confirmText: 'Start',
+        cancelText: 'Back',
+        showDismiss: true,
+      });
+
+      if (!ok) {
+        void this.backToBrainGames();
+        return;
+      }
+
+      this.startGame();
+    } finally {
+      this.introModalBusy = false;
+    }
+  }
+
+  startGame(): void {
+    this.clearFlipTimer();
+    this.clearCompleteTimer();
+    this.firstPickId = null;
+    this.isBusy = false;
+    this.wrongAttempts = 0;
+    this.totalMoves = 0;
+    this.roundStartMs = Date.now();
+    this.cards = this.buildDeckWithFallback();
+    this.phase = 'play';
+  }
+
+  /**
+   * Picks 4 random emojis, duplicates to pairs, shuffles to 8 cards.
+   * Regenerates until exactly 8 cards (defensive).
+   */
+  private buildDeckWithFallback(): MemoryFlipCard[] {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const deck = this.buildDeckOnce();
+      if (deck.length === this.cardCount) return deck;
+    }
+    return this.buildDeckDeterministicFallback();
+  }
+
+  private buildDeckOnce(): MemoryFlipCard[] {
+    if (this.emojiPool.length < this.pairCount) return [];
+
+    const picked = this.shuffle([...this.emojiPool]).slice(0, this.pairCount);
+    if (picked.length < this.pairCount) return [];
+
+    const pairSymbols = [...picked, ...picked];
+    const shuffled = this.shuffle(pairSymbols);
+
+    return shuffled.map((emoji, index) => ({
+      id: index,
+      emoji,
+      faceUp: false,
+      matched: false,
+    }));
+  }
+
+  /** Last-resort ordered deck so the UI never stays empty. */
+  private buildDeckDeterministicFallback(): MemoryFlipCard[] {
+    const base = this.emojiPool.slice(0, this.pairCount);
+    const pairSymbols = [...base, ...base];
+    return pairSymbols.map((emoji, index) => ({
+      id: index,
+      emoji,
+      faceUp: false,
+      matched: false,
+    }));
+  }
+
+  private shuffle<T>(arr: T[]): T[] {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  trackByCardId(_index: number, card: MemoryFlipCard): number {
+    return card.id;
+  }
+
+  onCardTap(card: MemoryFlipCard): void {
+    if (this.phase !== 'play') return;
+    if (this.isBusy) return;
+    if (card.matched) return;
+    if (card.faceUp) return;
+
+    card.faceUp = true;
+    this.totalMoves += 1;
+
+    if (this.firstPickId === null) {
+      this.firstPickId = card.id;
+      return;
+    }
+
+    const first = this.cards.find((c) => c.id === this.firstPickId);
+    this.firstPickId = null;
+
+    if (!first || first.id === card.id) return;
+
+    if (first.emoji === card.emoji) {
+      first.matched = true;
+      card.matched = true;
+      if (this.allMatched) {
+        const elapsedSec =
+          this.roundStartMs != null ? Math.max(0, Math.round((Date.now() - this.roundStartMs) / 1000)) : 0;
+        this.clearCompleteTimer();
+        this.completeTimeoutId = window.setTimeout(() => {
+          this.phase = 'complete';
+          this.completeTimeoutId = null;
+          void this.saveCompletedRoundToProgress(elapsedSec);
+        }, 400);
+      }
+      return;
+    }
+
+    this.wrongAttempts += 1;
+    this.isBusy = true;
+    this.clearFlipTimer();
+    this.flipBackTimeoutId = window.setTimeout(() => {
+      first.faceUp = false;
+      card.faceUp = false;
+      this.isBusy = false;
+      this.flipBackTimeoutId = null;
+    }, 950);
+  }
+
+  playAgain(): void {
+    this.startGame();
+  }
+
+  async backToBrainGames(): Promise<void> {
+    await this.dismissTopConfirmModalIfAny();
+    this.resetToMenu();
+    void this.router.navigate(['/brain-games']);
+  }
+
+  /** Alias — delegates to `backToBrainGames`. */
+  goBackToBrainGames(): void {
+    void this.backToBrainGames();
+  }
+
+  async onBackTapped(): Promise<void> {
+    if (this.phase === 'menu') {
+      await this.dismissTopConfirmModalIfAny();
+      void this.backToBrainGames();
+      return;
+    }
+
+    const alert = await this.alertCtrl.create({
+      header: 'Leave this game?',
+      message: 'If you leave now, this round will end. You can come back any time.',
+      buttons: [
+        { text: 'Stay', role: 'cancel' },
+        { text: 'Back to Brain Games', handler: () => void this.backToBrainGames() },
+      ],
+    });
+    await alert.present();
+  }
+
+  private clearFlipTimer(): void {
+    if (this.flipBackTimeoutId !== null) {
+      window.clearTimeout(this.flipBackTimeoutId);
+      this.flipBackTimeoutId = null;
+    }
+  }
+
+  private clearCompleteTimer(): void {
+    if (this.completeTimeoutId !== null) {
+      window.clearTimeout(this.completeTimeoutId);
+      this.completeTimeoutId = null;
+    }
+  }
+
+  private async saveCompletedRoundToProgress(totalTimeSeconds: number): Promise<void> {
+    if (!this.allMatched) return;
+    const matchedPairs = this.pairCount;
+    const wrongAttempts = this.wrongAttempts;
+    const totalMoves = this.totalMoves;
+    const totalQuestions = matchedPairs + wrongAttempts;
+
+    const sessionData = {
+      category: 'memory-flip',
+      matchedPairs,
+      wrongAttempts,
+      completionPercentage: 100,
+      totalMoves,
+      totalTime: totalTimeSeconds,
+      completed: true,
+      skipped: 0,
+      totalQuestions,
+      correctAnswers: matchedPairs,
+    };
+
+    try {
+      await ProgressPage.saveGameSession(this.firebaseService, sessionData as any);
+    } catch {
+      /* non-blocking — same pattern as Memory Recall */
+    }
+  }
+}

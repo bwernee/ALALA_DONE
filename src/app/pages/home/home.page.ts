@@ -1,11 +1,10 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { AlertController, LoadingController, ModalController } from '@ionic/angular';
-import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
+import { AlertController, LoadingController } from '@ionic/angular';
 import { FirebaseService } from '../../services/firebase.service';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
-import { PatientModeToastService } from '../../services/patient-mode-toast.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 
 
@@ -42,26 +41,26 @@ export class HomePage implements OnInit, OnDestroy {
   private sessionsUnsub?: Unsubscribe;
   /** Firestore listener scope: caregiverId + patientId (avoid stale stats after switching patients). */
   private sessionsSubscriptionKey: string | null = null;
-  private caregiverToggleListener?: (e: any) => void;
+  private patientModeChangedListener?: (e: Event) => void;
 
   goToProfile(): void {
+    if (this.isPatientMode) return;
     this.router.navigate(['/profile']).catch((err) => console.error('Navigate to profile failed', err));
   }
 
   constructor(
     private router: Router,
     private alertCtrl: AlertController,
-    private modalCtrl: ModalController,
     private loadingCtrl: LoadingController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
-    private patientModeToast: PatientModeToastService,
+    public patientMode: PatientModeService,
     private cdr: ChangeDetectorRef,
     public patientFooterNav: PatientFooterNavService
   ) {}
 
   ngOnInit() {
-    this.isPatientMode = localStorage.getItem('patientMode') === 'true';
+    this.syncPatientModeFromStorage();
     this.loadUserProfile();
     this.loadTodayStats();
     this.attachRealtimeToday();
@@ -75,8 +74,12 @@ export class HomePage implements OnInit, OnDestroy {
     };
     window.addEventListener('user-profile-updated', this.profileListener);
 
-    this.caregiverToggleListener = () => this.onPatientModeToggle();
-    window.addEventListener('caregiver-toggle', this.caregiverToggleListener);
+    this.patientModeChangedListener = (e: Event) => {
+      this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
+      this.syncWelcomeFirstName();
+      this.cdr.markForCheck();
+    };
+    window.addEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
     
     
     window.addEventListener('user-logged-in', () => {
@@ -122,8 +125,8 @@ export class HomePage implements OnInit, OnDestroy {
     if (this.profileListener) {
       window.removeEventListener('user-profile-updated', this.profileListener);
     }
-    if (this.caregiverToggleListener) {
-      window.removeEventListener('caregiver-toggle', this.caregiverToggleListener);
+    if (this.patientModeChangedListener) {
+      window.removeEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
     }
     try { this.sessionsUnsub?.(); } catch {}
   }
@@ -135,24 +138,22 @@ export class HomePage implements OnInit, OnDestroy {
     await this.refreshStreakAndGreeting();
     this.refreshSessionsListenerIfPatientScopeChanged();
 
-    try {
-      const pending = localStorage.getItem('pendingPatientMode') === 'true';
-      if (pending && !this.isPatientMode) {
-        // Directly enable patient mode without confirmation (already confirmed in Settings/Profile/Progress)
-        this.activatePatientModeDirectly();
-      }
-      if (pending) {
-        localStorage.removeItem('pendingPatientMode');
-      }
-    } catch {}
+    this.syncPatientModeFromStorage();
   }
 
-  private activatePatientModeDirectly() {
-    this.isPatientMode = true;
-    localStorage.setItem('patientMode', 'true');
-    this.syncWelcomeFirstName();
-    void this.patientModeToast.showPatientModeOn();
-    window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: true }));
+  private syncPatientModeFromStorage(): void {
+    this.isPatientMode = this.patientMode.isPatientModeEnabled();
+  }
+
+  onPatientModeNavTap(): void {
+    void this.patientMode.onNavTap().then(() => this.syncPatientModeFromStorage());
+  }
+
+  onPatientModeNavLongPress(): void {
+    void this.patientMode.onNavLongPress().then(() => {
+      this.syncPatientModeFromStorage();
+      this.syncWelcomeFirstName();
+    });
   }
 
   async loadTodayStats() {
@@ -367,141 +368,6 @@ export class HomePage implements OnInit, OnDestroy {
     }
   }
 
-  
-  
-  async enablePatientMode() {
-    const currentUser = this.firebaseService.getCurrentUser();
-    if (!currentUser) {
-      // If we somehow don't have a user, just send them to Settings
-      // so they can configure caregiver options there.
-      this.router.navigate(['/settings']).catch(err => {
-        console.error('Navigation to settings failed from enablePatientMode:', err);
-      });
-      return;
-    }
-
-    const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-
-    
-    if (!savedPin) {
-      const go = await this.confirmService.confirm({
-        title: 'Password required',
-        message: 'Create a caregiver password in Settings first. You will need it to exit Patient Mode.',
-        confirmText: 'Go to Settings',
-        cancelText: 'Cancel'
-      });
-      if (go) {
-        this.router.navigate(['/settings']).catch(err => {
-          console.error('Navigation to settings failed from enablePatientMode:', err);
-        });
-      }
-      return;
-    }
-
-    const ok = await this.confirmService.confirm({
-      title: 'Enter Patient Mode?',
-      message: 'You will need your caregiver password to exit Patient Mode.',
-      confirmText: 'Enter',
-      cancelText: 'Cancel'
-    });
-    if (!ok) return;
-
-    this.isPatientMode = true;
-    localStorage.setItem('patientMode', 'true');
-    this.syncWelcomeFirstName();
-    void this.patientModeToast.showPatientModeOn();
-    window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: true }));
-  }
-
-  
-  async onPatientModeToggle() {
-    if (!this.isPatientMode) {
-      
-      await this.enablePatientMode();
-      return;
-    }
-    
-    await this.promptExitPatientMode();
-  }
-
-  public async promptExitPatientMode() {
-    const modal = await this.modalCtrl.create({
-      component: PasswordEntryModalComponent,
-      cssClass: 'app-password-entry-sheet',
-      componentProps: {
-        title: 'Exit Patient Mode',
-        message: 'Enter your caregiver password to return to standard mode.',
-        primaryButtonText: 'Unlock',
-        fields: [
-          {
-            key: 'pin',
-            label: 'Password',
-            placeholder: 'Enter password',
-            maxlength: 32,
-            autocomplete: 'off',
-          },
-        ],
-      },
-    });
-    await modal.present();
-    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
-    if (!data?.confirmed || !data.values) return;
-    const pin = (data.values['pin'] || '').trim();
-    await this.verifyAndExitPatientMode(pin);
-  }
-
-  private async verifyAndExitPatientMode(inputPin: string) {
-    const currentUser = this.firebaseService.getCurrentUser();
-    if (!currentUser) {
-      // No user available – send them to Settings instead of showing an error toast.
-      this.router.navigate(['/settings']).catch(err => {
-        console.error('Navigation to settings failed from verifyAndExitPatientMode:', err);
-      });
-      return false;
-    }
-
-    const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-
-    if (!savedPin) {
-      const go = await this.confirmService.confirm({
-        title: 'No password set',
-        message: 'Add a caregiver password in Settings before exiting Patient Mode.',
-        confirmText: 'Go to Settings',
-        cancelText: 'Cancel'
-      });
-      if (go) {
-        this.router.navigate(['/settings']).catch(err => {
-          console.error('Navigation to settings failed from verifyAndExitPatientMode:', err);
-        });
-      }
-      return false;
-    }
-
-    if (!inputPin || inputPin !== savedPin) {
-      await this.confirmService.notify('Incorrect password', 'Try again');
-      return false;
-    }
-
-    this.isPatientMode = false;
-    localStorage.setItem('patientMode', 'false');
-    this.syncWelcomeFirstName();
-    await this.patientModeToast.showStandardModeOn();
-    window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
-    return true;
-  }
-
-  
-  togglePatientMode() {
-    if (!this.isPatientMode) {
-      
-      this.enablePatientMode();
-    } else {
-      this.promptExitPatientMode();
-    }
-  }
-
-
-  
   navigateToGame(gameType: string) {
     switch (gameType) {
       case 'name-that-memory':

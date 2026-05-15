@@ -50,7 +50,18 @@
     <div class="cute-card patient-section">
       <div class="card-header">
         <div class="header-content">
-          <div class="header-icon">
+          <button
+            type="button"
+            class="header-icon header-icon--tap"
+            *ngIf="!isPatientMode"
+            [disabled]="patientPhotoUploadBusy || isPatientPhotoPreviewOpen"
+            (click)="onPatientHeaderPhotoTap($event)"
+            aria-label="Change patient photo"
+          >
+            <img *ngIf="getPatientPhotoUrl()" [src]="getPatientPhotoUrl()" alt="" class="header-avatar-img" />
+            <ion-icon *ngIf="!getPatientPhotoUrl()" name="medical-outline"></ion-icon>
+          </button>
+          <div class="header-icon" *ngIf="isPatientMode" aria-hidden="true">
             <img *ngIf="getPatientPhotoUrl()" [src]="getPatientPhotoUrl()" alt="" class="header-avatar-img" />
             <ion-icon *ngIf="!getPatientPhotoUrl()" name="medical-outline"></ion-icon>
           </div>
@@ -281,6 +292,30 @@
     </div>
 
   </div>
+
+  <ion-modal
+    [isOpen]="isPatientPhotoPreviewOpen"
+    cssClass="image-confirm-modal"
+    [backdropDismiss]="true"
+    (didDismiss)="cancelPatientPhotoPreview()"
+  >
+    <ng-template>
+      <div class="image-confirm-sheet">
+        <ion-card class="image-confirm-card">
+          <div class="image-confirm-preview" *ngIf="pendingPatientPhotoPrepared">
+            <img [src]="pendingPatientPhotoPrepared" alt="Selected photo preview" />
+          </div>
+
+          <div class="image-confirm-text">Use this photo for the patient profile?</div>
+
+          <div class="image-confirm-actions">
+            <ion-button fill="outline" class="btn-cancel" (click)="cancelPatientPhotoPreview()">Cancel</ion-button>
+            <ion-button class="btn-confirm" (click)="confirmPatientPhotoPreview()">Confirm</ion-button>
+          </div>
+        </ion-card>
+      </div>
+    </ng-template>
+  </ion-modal>
 </ion-content>
 
 
@@ -301,7 +336,7 @@
       <span class="nav-label">Progress</span>
     </div>
     
-    <div class="nav-item caregiver-mode" (click)="onPatientModeToggle()">
+    <div class="nav-item caregiver-mode" (click)="onPatientModeNavTap()">
       <div class="nav-icon caregiver-icon">
         <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
       </div>
@@ -328,9 +363,15 @@
 
 <div class="patient-bottom-nav" *ngIf="isPatientMode">
   <div class="nav-container">
-    <div class="nav-item caregiver-mode active" (click)="onPatientModeToggle()">
+    <div
+      class="nav-item caregiver-mode active caregiver-mode--locked"
+      appLongPress
+      [appLongPressDisabled]="!isPatientMode"
+      (appLongPress)="onPatientModeNavLongPress()"
+      (click)="onPatientModeNavTap()"
+      aria-label="Caregiver. Press and hold for 3 seconds to disable Patient Mode.">
       <div class="nav-icon caregiver-icon">
-        <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
+        <ion-icon name="lock-closed-outline"></ion-icon>
       </div>
       <span class="nav-label">Caregiver</span>
     </div>

@@ -269,6 +269,22 @@ ion-content.lavender-content::part(scroll) {
   border-radius: 50%;
 }
 
+button.header-icon--tap {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
 .card-header {
   position: relative;
   display: flex;
@@ -898,4 +914,89 @@ ion-content.lavender-content::part(scroll) {
 
 .card-menu__item--danger {
   color: #b91c1c !important;
+}
+
+// Profile photo preview (match add-flashcard image-confirm modal)
+:host ::ng-deep ion-modal.image-confirm-modal {
+  --width: min(92vw, 360px);
+  --height: auto;
+  --max-height: 70vh;
+  --border-radius: 18px;
+  --box-shadow: 0 12px 40px rgba(15, 23, 42, 0.25);
+}
+
+:host ::ng-deep ion-modal.image-confirm-modal::part(backdrop) {
+  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.3)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:host ::ng-deep ion-modal.image-confirm-modal::part(content) {
+  overflow: hidden;
+}
+
+.image-confirm-sheet {
+  padding: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100%;
+}
+
+.image-confirm-card {
+  width: 100%;
+  margin: 0;
+  border-radius: 18px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.12);
+  box-shadow: 0 8px 30px rgba(var(--app-primary-rgb), 0.18);
+  overflow: hidden;
+}
+
+.image-confirm-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 12px 6px;
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+
+  img {
+    width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+    border-radius: 12px;
+    background: #fff;
+  }
+}
+
+.image-confirm-text {
+  padding: 10px 14px 4px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--app-text);
+  font-size: 14px;
+}
+
+.image-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px 14px 14px;
+
+  ion-button {
+    height: 42px;
+    --border-radius: 999px;
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .btn-cancel {
+    --border-color: rgba(var(--app-primary-rgb), 0.35);
+    --color: var(--app-primary);
+    --background: transparent;
+  }
+
+  .btn-confirm {
+    --background: linear-gradient(135deg, var(--app-primary) 0%, var(--app-primary) 100%);
+    --color: #fff;
+  }
 }

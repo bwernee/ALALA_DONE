@@ -14,7 +14,9 @@
         <div class="app-header__body">
           <h1 class="app-header__title">Video Memories</h1>
           <p class="app-header__subtitle">
-            {{ isSelectionMode ? 'Tap clips to choose, then remove.' : 'Tap to watch; ⋯ for more.' }}
+            <ng-container *ngIf="isSelectionMode">Tap clips to choose, then remove.</ng-container>
+            <ng-container *ngIf="!isSelectionMode && isPatientMode">Tap a video to watch.</ng-container>
+            <ng-container *ngIf="!isSelectionMode && !isPatientMode">Tap to watch; ⋯ for more.</ng-container>
           </p>
         </div>
       </div>
@@ -82,12 +84,16 @@
     </div>
 
     
-    <div class="video-list-container" *ngIf="!isLoading && videos.length > 0">
+    <div
+      class="video-list-container"
+      [class.video-list-container--patient-grid]="isPatientMode"
+      *ngIf="!isLoading && videos.length > 0">
       <div
         class="video-list__row"
         *ngFor="let video of videos; let i = index"
-        [class.video-list__row--selected]="selectedVideos.has(video.id)">
-        <div class="video-list__pick" *ngIf="isSelectionMode" (click)="$event.stopPropagation()">
+        [class.video-list__row--selected]="selectedVideos.has(video.id)"
+        [class.video-list__row--patient]="isPatientMode">
+        <div class="video-list__pick" *ngIf="isSelectionMode && !isPatientMode" (click)="$event.stopPropagation()">
           <ion-checkbox
             [checked]="selectedVideos.has(video.id)"
             (ionChange)="onSelectionCheckboxChange($event, video.id)"
@@ -99,24 +105,26 @@
             <div class="video-thumbnail video-thumbnail--list">
               <video
                 #thumbVideo
-                class="video-thumb-video"
+                [class.video-thumb-video]="!isPatientMode"
+                [class.patient-grid-video]="isPatientMode"
                 [attr.data-video-id]="video.id"
+                [attr.data-patient-video-index]="isPatientMode ? i : null"
                 [attr.aria-label]="video.label || 'Video memory'"
                 [poster]="video.poster || placeholderDataUrl"
                 [src]="video.src"
-                muted
+                [muted]="true"
                 playsinline
                 preload="metadata"
                 (loadeddata)="onThumbVideoLoaded($event)"
                 (error)="onThumbVideoError($event, video)"
               ></video>
-              <div class="play-overlay play-overlay--list" *ngIf="!isSelectionMode">
+              <div class="play-overlay play-overlay--list" *ngIf="!isSelectionMode && !isPatientMode">
                 <ion-icon name="play"></ion-icon>
               </div>
             </div>
           </div>
-          <div class="video-list__meta">
-            <span class="video-list__name">{{ video.label || 'Video' }}</span>
+          <div class="video-list__meta" *ngIf="!isPatientMode && videoHasTitle(video)">
+            <span class="video-list__name">{{ video.label }}</span>
           </div>
         </div>
         <div class="video-list__actions" *ngIf="!isPatientMode && !isSelectionMode" (click)="$event.stopPropagation()">
@@ -210,12 +218,13 @@
       <button
         type="button"
         class="reels-menu-btn"
+        *ngIf="!isPatientMode"
         (click)="toggleReelsMenu($event)"
         aria-label="Menu">
         <ion-icon name="ellipsis-vertical"></ion-icon>
       </button>
 
-      <div class="reels-menu" *ngIf="showReelsMenu" (click)="$event.stopPropagation()">
+      <div class="reels-menu" *ngIf="!isPatientMode && showReelsMenu" (click)="$event.stopPropagation()">
         <button type="button" class="reels-menu__item" (click)="onReelsEdit()">Edit</button>
         <button type="button" class="reels-menu__item danger" (click)="onReelsDelete()">Delete</button>
       </div>
@@ -240,24 +249,14 @@
           loop
           (loadedmetadata)="onReelLoadedMeta(i)"
           (timeupdate)="onReelTimeUpdate(i)"
-          (click)="toggleReelMute(i)">
+          (play)="onReelPlayStateChange(i, true)"
+          (pause)="onReelPlayStateChange(i, false)"
+          (click)="i === reelsActiveIndex && toggleReelsPlayPause($event)">
         </video>
         <div class="reel__caption">
-          <div class="reel__time-row" (click)="$event.stopPropagation()">
-            <span>{{ formatReelsTime(reelsActiveCurrent || 0) }}</span>
-            <span>{{ formatReelsTime(reelsActiveDuration || 0) }}</span>
-          </div>
-          <ion-range
-            class="reel__seek"
-            [min]="0"
-            [max]="reelsActiveDuration || 0"
-            [value]="reelsActiveCurrent || 0"
-            (ionChange)="onReelsSeek($event)"
-            (click)="$event.stopPropagation()"
-          ></ion-range>
-          <div class="reel__title" *ngIf="!reelsIsRenaming">{{ v.label || 'Video Memory' }}</div>
+          <div class="reel__title" *ngIf="!reelsIsRenaming || i !== reelsActiveIndex">{{ v.label || 'Video Memory' }}</div>
 
-          <div class="reel__rename" *ngIf="reelsIsRenaming && i === reelsActiveIndex" (click)="$event.stopPropagation()">
+          <div class="reel__rename" *ngIf="!isPatientMode && reelsIsRenaming && i === reelsActiveIndex" (click)="$event.stopPropagation()">
             <ion-input
               class="reel__rename-input"
               placeholder="Enter video name"
@@ -268,6 +267,30 @@
               <button type="button" class="reel__rename-btn save" (click)="saveReelsRename()">Save</button>
             </div>
           </div>
+
+          <ng-container *ngIf="i === reelsActiveIndex">
+            <div class="reel__time-row" (click)="$event.stopPropagation()">
+              <span>{{ formatReelsTime(reelsActiveCurrent || 0) }}</span>
+              <span>{{ formatReelsTime(reelsActiveDuration || 0) }}</span>
+            </div>
+            <ion-range
+              class="reel__seek"
+              [min]="0"
+              [max]="reelsActiveDuration || 0"
+              [value]="reelsActiveCurrent || 0"
+              (ionChange)="onReelsSeek($event)"
+              (click)="$event.stopPropagation()"
+            ></ion-range>
+            <div class="reel__play-wrap" (click)="$event.stopPropagation()">
+              <button
+                type="button"
+                class="reels-play-btn"
+                (click)="toggleReelsPlayPause($event)"
+                [attr.aria-label]="reelsIsPlaying ? 'Pause video' : 'Play video'">
+                <ion-icon [name]="reelsIsPlaying ? 'pause' : 'play'"></ion-icon>
+              </button>
+            </div>
+          </ng-container>
         </div>
       </section>
     </div>

@@ -1,7 +1,8 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { ViewWillEnter } from '@ionic/angular';
 import { FirebaseService } from '../../services/firebase.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 
 @Component({
   selector: 'app-brain-games',
@@ -9,60 +10,45 @@ import { FirebaseService } from '../../services/firebase.service';
   styleUrls: ['./brain-games.page.scss'],
   standalone: false,
 })
-export class BrainGamesPage implements OnInit, ViewWillEnter {
+export class BrainGamesPage implements OnInit, OnDestroy, ViewWillEnter {
   isPatientMode = false;
-  greetingName = 'there';
   streakDays = 0;
+  private patientModeChangedListener?: (e: Event) => void;
 
   constructor(
     private router: Router,
     private firebaseService: FirebaseService,
+    private patientMode: PatientModeService
   ) {}
 
   ngOnInit() {
-    this.loadPatientMode();
+    this.syncPatientMode();
+    this.patientModeChangedListener = (e: Event) => {
+      this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
+    };
+    window.addEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
     this.refreshStreak();
-    void this.loadGreetingName();
+  }
+
+  ngOnDestroy(): void {
+    if (this.patientModeChangedListener) {
+      window.removeEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+    }
   }
 
   ionViewWillEnter() {
     this.refreshStreak();
-    void this.loadGreetingName();
   }
 
   goBack() {
     void this.router.navigate(['/home']);
   }
 
-  loadPatientMode() {
-    const savedMode = localStorage.getItem('patientMode');
-    this.isPatientMode = savedMode === 'true';
+  private syncPatientMode(): void {
+    this.isPatientMode = this.patientMode.isPatientModeEnabled();
   }
 
   private refreshStreak() {
     this.streakDays = this.firebaseService.getBrainStreakDisplayCount();
-  }
-
-  private async loadGreetingName() {
-    try {
-      this.greetingName = await this.firebaseService.getSelectedPatientDisplayName();
-    } catch {
-      this.greetingName = 'there';
-    }
-  }
-
-  onPatientModeToggle() {
-    this.isPatientMode = !this.isPatientMode;
-    localStorage.setItem('patientMode', this.isPatientMode.toString());
-
-    if (this.isPatientMode) {
-      void this.router.navigate(['/home']);
-    }
-
-    window.dispatchEvent(
-      new CustomEvent('patientModeChanged', {
-        detail: { isPatientMode: this.isPatientMode },
-      }),
-    );
   }
 }

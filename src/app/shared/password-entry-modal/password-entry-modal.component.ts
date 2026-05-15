@@ -1,5 +1,7 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { ModalController } from '@ionic/angular';
+import { FirebaseService } from '../../services/firebase.service';
+import { resolveAuthEmailOrPhone } from '../../utils/auth-email.utils';
 
 export interface PasswordEntryFieldDef {
   key: string;
@@ -20,11 +22,18 @@ export class PasswordEntryModalComponent implements OnInit {
   @Input() message = '';
   @Input() fields: PasswordEntryFieldDef[] = [];
   @Input() primaryButtonText = 'OK';
+  /** When true, shows “Forgot password?” (same as login) for Exit Patient Mode — sends Firebase reset email for the signed-in account. */
+  @Input() showForgotPinLink = false;
 
   values: Record<string, string> = {};
   visibility: Record<string, boolean> = {};
 
-  constructor(private modalCtrl: ModalController) {}
+  private forgotBusy = false;
+
+  constructor(
+    private modalCtrl: ModalController,
+    private firebaseService: FirebaseService
+  ) {}
 
   ngOnInit(): void {
     for (const f of this.fields || []) {
@@ -43,5 +52,35 @@ export class PasswordEntryModalComponent implements OnInit {
 
   submit(): void {
     void this.modalCtrl.dismiss({ confirmed: true, values: { ...this.values } }, 'confirm');
+  }
+
+  /** Same behavior as login `onForgotPassword`: Firebase password-reset email for this account. */
+  async onForgotPatientModePassword(): Promise<void> {
+    if (!this.showForgotPinLink || this.forgotBusy) return;
+    this.forgotBusy = true;
+    try {
+      const user = this.firebaseService.getCurrentUser();
+      if (!user?.uid) {
+        alert('Sign in again to recover your password.');
+        return;
+      }
+      let raw = (user.email || '').trim();
+      if (!raw && user.phoneNumber) {
+        raw = user.phoneNumber;
+      }
+      const email = resolveAuthEmailOrPhone(raw);
+      if (!email) {
+        alert('No email or contact number is available for this account. Add one in Settings, then try again.');
+        return;
+      }
+      try {
+        await this.firebaseService.sendPasswordReset(email);
+        alert('Password reset email sent. Check your inbox.');
+      } catch (e: any) {
+        alert(e?.message || 'Could not send reset email.');
+      }
+    } finally {
+      this.forgotBusy = false;
+    }
   }
 }

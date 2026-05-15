@@ -16,10 +16,11 @@
           <p class="app-header__subtitle">Open a folder to see your cards</p>
         </div>
       </div>
-      <div gh-right>
+      <div gh-right class="header-actions-slot">
         <ion-button class="add-category-btn" fill="clear" *ngIf="!isPatientMode" (click)="onAddCategory()" aria-label="Add Category">
           <ion-icon name="add-outline"></ion-icon>
         </ion-button>
+        <span class="header-actions-placeholder" *ngIf="isPatientMode" aria-hidden="true"></span>
       </div>
     </app-global-header>
     

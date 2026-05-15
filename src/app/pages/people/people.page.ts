@@ -1,16 +1,24 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, NgZone, ViewChild, ElementRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { AlertController } from '@ionic/angular';
+import { AlertController, LoadingController } from '@ionic/angular';
+import { withDeletingSpinner } from '../../utils/delete-loading.util';
 import { FirebaseService } from '../../services/firebase.service';
 import { Location } from '@angular/common';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
+import { trySaveFlashcardListToLocalStorage } from '../../utils/flashcard-local-cache.util';
+import {
+  applyFlashcardAudioElementSrc,
+  resolveFlashcardAudioUrl,
+  revokeFlashcardAudioBlobUrl,
+} from '../../utils/flashcard-audio.util';
 
 interface PeopleCard {
   id?: string;
   label?: string;
   image?: string;
   audio?: string;
+  audioPath?: string;
   duration?: number; 
 }
 
@@ -31,7 +39,8 @@ export class PeoplePage implements OnInit, OnDestroy {
   isPlaying = false;
 
   currentTime = 0;
-  duration = 0; 
+  duration = 0;
+  audioReady = false; 
   private rafId: number | null = null;
 
   
@@ -50,6 +59,8 @@ export class PeoplePage implements OnInit, OnDestroy {
 
   
   private audioContext: AudioContext | null = null;
+  private resolvedAudioUrl: string | null = null;
+  private buildPlayerSeq = 0;
 
   private modeListener = (e: any) => {
     this.isPatientMode = !!e?.detail;
@@ -66,6 +77,7 @@ export class PeoplePage implements OnInit, OnDestroy {
     private alertCtrl: AlertController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
+    private loadingCtrl: LoadingController,
     private cdr: ChangeDetectorRef,
     private ngZone: NgZone,
     private location: Location
@@ -114,6 +126,7 @@ export class PeoplePage implements OnInit, OnDestroy {
 
   
   async ionViewWillEnter() {
+    this.loadPatientMode();
     this.peopleCards = this.getCards();
 
     if (this.peopleCards.length === 0) {
@@ -132,6 +145,19 @@ export class PeoplePage implements OnInit, OnDestroy {
     }
 
     this.applyFocusCardFromQuery();
+    this.refreshAudioForCurrentCard();
+  }
+
+  /** Re-bind audio after scroll/navigation so play still works. */
+  private refreshAudioForCurrentCard(): void {
+    if (!this.currentCard) return;
+    const storedDur = Number(this.currentCard.duration ?? 0);
+    void this.buildPlayer(
+      this.currentCard.audio,
+      storedDur,
+      this.currentCard.audioPath,
+      this.currentCard.id
+    );
   }
 
   ngOnDestroy() {
@@ -166,7 +192,20 @@ export class PeoplePage implements OnInit, OnDestroy {
     catch { return []; }
   }
   private saveCards(cards: PeopleCard[]) {
-    localStorage.setItem(this.storageKey(), JSON.stringify(cards));
+    trySaveFlashcardListToLocalStorage(this.storageKey(), cards);
+  }
+
+  /** Keep current card in sync after Firestore/local list updates (fixes stale audio refs). */
+  private syncCurrentCardFromList(cards: PeopleCard[]): void {
+    if (cards.length === 0) {
+      this.currentCard = null;
+      this.stopAudio();
+      return;
+    }
+    const wantedId = this.currentCard?.id;
+    let idx = wantedId ? cards.findIndex((c) => c.id === wantedId) : -1;
+    if (idx < 0) idx = Math.min(this.currentIndex, cards.length - 1);
+    this.setCard(idx);
   }
 
   private applyFocusCardFromQuery(): void {
@@ -206,6 +245,7 @@ export class PeoplePage implements OnInit, OnDestroy {
               label: c.label,
               image: c.src || c.image,
               audio: c.audio || undefined,
+              audioPath: c.audioPath || undefined,
               duration: Number(c.duration || 0),
             }))
             .filter((c: any) => {
@@ -217,7 +257,7 @@ export class PeoplePage implements OnInit, OnDestroy {
 
           this.saveCards(mapped);
           this.peopleCards = mapped;
-          if (this.peopleCards.length > 0 && !this.currentCard) this.setCard(0);
+          this.syncCurrentCardFromList(mapped);
           this.applyFocusCardFromQuery();
           this.cdr.markForCheck();
         });
@@ -240,7 +280,14 @@ export class PeoplePage implements OnInit, OnDestroy {
     this.currentCard = this.peopleCards[this.currentIndex];
 
     const storedDur = Number(this.currentCard?.duration ?? 0);
-    this.buildPlayer(this.currentCard?.audio, storedDur);
+    this.duration = storedDur > 0 ? storedDur : 0;
+    this.audioReady = false;
+    void this.buildPlayer(
+      this.currentCard?.audio,
+      storedDur,
+      this.currentCard?.audioPath,
+      this.currentCard?.id
+    );
   }
   nextCard() { this.setCard(this.currentIndex + 1); }
   prevCard() { this.setCard(this.currentIndex - 1); }
@@ -254,94 +301,72 @@ export class PeoplePage implements OnInit, OnDestroy {
   }
 
   
-  private isValidAudioSource(src: string): boolean {
-    if (!src) return false;
+  private async buildPlayer(
+    src?: string,
+    storedDuration?: number,
+    audioPath?: string,
+    cardId?: string
+  ) {
+    const seq = ++this.buildPlayerSeq;
+    this.stopAudio(false);
+    this.audioReady = false;
 
-    
-    if (src.startsWith('data:audio/')) return true;
-
-    
-    if (src.startsWith('blob:')) return true;
-
-    
-    if (src.startsWith('http://') || src.startsWith('https://')) return true;
-
-    
-    if (src.startsWith('file://')) return true;
-
-    
-    if (src.includes('capacitor://')) return true;
-
-    console.warn('Unknown audio source format:', src?.substring(0, 50));
-    return false;
-  }
-
-  
-  private buildPlayer(src?: string, storedDuration?: number) {
-    this.stopAudio();
-
-    if (!src) {
+    if (!src && !audioPath && !cardId) {
       this.duration = 0;
+      this.cdr.markForCheck();
       return;
     }
 
-    
-    if (!this.isValidAudioSource(src)) {
-      console.warn('Invalid audio source:', src?.substring(0, 50));
+    const playable = await resolveFlashcardAudioUrl(src || null, audioPath, cardId);
+    if (seq !== this.buildPlayerSeq) {
+      revokeFlashcardAudioBlobUrl(playable);
+      return;
+    }
+    if (!playable) {
+      console.warn('Could not resolve audio for playback:', { src: src?.substring(0, 50), audioPath, cardId });
       this.duration = 0;
+      this.cdr.markForCheck();
       return;
     }
 
-    
-
-    
+    this.resolvedAudioUrl = playable;
     this.currentAudio = new Audio();
-    this.currentAudio.src = src;
-    this.currentAudio.preload = 'metadata';
-    this.currentAudio.crossOrigin = 'anonymous'; 
-    this.currentAudio.volume = 1.0; 
-    
-    
-    if ('webkitAudioContext' in window || 'AudioContext' in window) {
-      try {
-        const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
-        this.audioContext = new AudioContext();
-        if (this.audioContext.state === 'suspended') {
-          this.audioContext.resume();
-        }
-        
-      } catch (e) {
-        console.warn('Could not initialize audio context:', e);
-      }
-    }
-    
+    applyFlashcardAudioElementSrc(this.currentAudio, playable);
+    this.currentAudio.preload = 'auto';
+    this.currentAudio.volume = 1.0;
+
     this.isPlaying = false;
     this.currentTime = 0;
-
-    
     if (storedDuration && isFinite(storedDuration) && storedDuration > 0) {
       this.duration = storedDuration;
-    } else {
-      this.duration = 0;
     }
 
-    
-    this.currentAudio.addEventListener('loadedmetadata', () => {
+    const applyMetaDuration = () => {
       const metaDur = Number(this.currentAudio?.duration || 0);
-      if ((!this.duration || this.duration <= 0) && isFinite(metaDur) && metaDur > 0) {
+      if (isFinite(metaDur) && metaDur > 0) {
         this.duration = metaDur;
+        this.cdr.markForCheck();
       }
+    };
+
+    this.currentAudio.addEventListener('loadedmetadata', applyMetaDuration);
+    this.currentAudio.addEventListener('durationchange', applyMetaDuration);
+
+    this.currentAudio.addEventListener('canplay', () => {
+      this.audioReady = true;
+      applyMetaDuration();
+      this.cdr.markForCheck();
     });
 
-    
     this.currentAudio.addEventListener('error', (e) => {
       console.error('Audio load error:', e);
+      this.audioReady = false;
       this.isPlaying = false;
       this.stopRaf();
+      this.cdr.markForCheck();
     });
 
     this.currentAudio.addEventListener('timeupdate', () => {
-      
       const newTime = Math.round((this.currentAudio?.currentTime || 0) * 100) / 100;
       if (Math.abs(newTime - this.currentTime) >= 0.1) {
         this.currentTime = newTime;
@@ -353,10 +378,48 @@ export class PeoplePage implements OnInit, OnDestroy {
       this.isPlaying = false;
       this.stopRaf();
     });
+
+    try {
+      this.currentAudio.load();
+    } catch {
+      /* noop */
+    }
+    this.cdr.markForCheck();
   }
 
-  toggleAudio() {
+  private async waitForAudioReady(timeoutMs = 3000): Promise<void> {
+    if (!this.currentAudio || this.audioReady) return;
+    const el = this.currentAudio;
+    await new Promise<void>((resolve) => {
+      if (this.audioReady) {
+        resolve();
+        return;
+      }
+      const done = () => {
+        el.removeEventListener('canplay', done);
+        el.removeEventListener('loadeddata', done);
+        resolve();
+      };
+      el.addEventListener('canplay', done, { once: true });
+      el.addEventListener('loadeddata', done, { once: true });
+      setTimeout(done, timeoutMs);
+    });
+  }
+
+  async toggleAudio() {
+    if (!this.currentCard?.audio && !this.currentCard?.audioPath && !this.currentCard?.id) return;
+
+    if (!this.currentAudio) {
+      const storedDur = Number(this.currentCard?.duration ?? 0);
+      await this.buildPlayer(
+        this.currentCard?.audio,
+        storedDur,
+        this.currentCard?.audioPath,
+        this.currentCard?.id
+      );
+    }
     if (!this.currentAudio) return;
+    if (!this.audioReady) await this.waitForAudioReady();
     if (this.isPlaying) {
       this.currentAudio.pause();
       this.isPlaying = false;
@@ -383,31 +446,23 @@ export class PeoplePage implements OnInit, OnDestroy {
     
   }
 
-  stopAudio() {
+  stopAudio(invalidatePending = true) {
+    if (invalidatePending) this.buildPlayerSeq++;
     this.stopRaf();
     if (this.currentAudio) {
-      try { 
-        this.currentAudio.pause(); 
+      try {
+        this.currentAudio.pause();
         this.currentAudio.currentTime = 0;
         this.currentAudio.removeAttribute('src');
-        this.currentAudio.load(); 
+        this.currentAudio.load();
       } catch {}
       this.currentAudio = null;
     }
-    
-    
-    if (this.audioContext) {
-      try {
-        this.audioContext.close();
-        this.audioContext = null;
-        
-      } catch (e) {
-        console.warn('Could not close audio context:', e);
-      }
-    }
-    
+    revokeFlashcardAudioBlobUrl(this.resolvedAudioUrl);
+    this.resolvedAudioUrl = null;
     this.isPlaying = false;
     this.currentTime = 0;
+    this.audioReady = false;
   }
 
   seekAudio(event: any) {
@@ -444,22 +499,24 @@ export class PeoplePage implements OnInit, OnDestroy {
     if (!ok) return;
 
     try {
-      if (this.currentCard?.id) {
-        await this.firebaseService.deleteFlashcard(this.currentCard.id, 'people');
-      }
+      await withDeletingSpinner(this.loadingCtrl, async () => {
+        if (this.currentCard?.id) {
+          await this.firebaseService.deleteFlashcard(this.currentCard.id, 'people');
+        }
 
-      const idx = this.currentIndex;
-      const list = this.getCards();
-      list.splice(idx, 1);
-      this.saveCards(list);
-      this.peopleCards = list;
+        const idx = this.currentIndex;
+        const list = this.getCards();
+        list.splice(idx, 1);
+        this.saveCards(list);
+        this.peopleCards = list;
 
-      if (this.peopleCards.length > 0) {
-        this.setCard(Math.min(idx, this.peopleCards.length - 1));
-      } else {
-        this.currentCard = null;
-        this.stopAudio();
-      }
+        if (this.peopleCards.length > 0) {
+          this.setCard(Math.min(idx, this.peopleCards.length - 1));
+        } else {
+          this.currentCard = null;
+          this.stopAudio();
+        }
+      });
 
       await this.confirmService.notify('Person was deleted.', 'Deleted');
     } catch (err) {
@@ -669,23 +726,14 @@ export class PeoplePage implements OnInit, OnDestroy {
 
   
   reloadFromLocalStorage() {
-    
-    const previousCount = this.peopleCards.length;
     this.peopleCards = this.getCards();
-    
-    
-    
-    if (previousCount !== this.peopleCards.length) {
-      if (this.peopleCards.length > 0 && !this.currentCard) {
-        this.setCard(0);
-      } else if (this.peopleCards.length === 0) {
-        this.currentCard = null;
-        this.stopAudio();
-      }
-      
-      
-      this.cdr.detectChanges();
+    if (this.peopleCards.length === 0) {
+      this.currentCard = null;
+      this.stopAudio();
+    } else {
+      this.syncCurrentCardFromList(this.peopleCards);
     }
+    this.cdr.detectChanges();
   }
 
   
@@ -713,6 +761,7 @@ export class PeoplePage implements OnInit, OnDestroy {
           label: card.label,
           image: card.image,
           audio: card.audio,
+          audioPath: (card as any).audioPath,
           duration: card.duration || 0
         }));
         

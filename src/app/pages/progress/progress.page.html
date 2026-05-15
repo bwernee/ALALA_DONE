@@ -117,7 +117,7 @@
       <span class="nav-label app-bottom-nav__label">Progress</span>
     </div>
 
-    <div class="nav-item caregiver-mode app-bottom-nav__item" (click)="onPatientModeToggle()">
+    <div class="nav-item caregiver-mode app-bottom-nav__item" (click)="onPatientModeNavTap()">
       <div class="nav-icon caregiver-icon app-bottom-nav__icon">
         <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
       </div>
@@ -144,9 +144,15 @@
 
 <div class="patient-bottom-nav app-bottom-nav" *ngIf="isPatientMode">
   <div class="nav-container app-bottom-nav__inner">
-    <div class="nav-item caregiver-mode active app-bottom-nav__item" (click)="onPatientModeToggle()">
+    <div
+      class="nav-item caregiver-mode active caregiver-mode--locked app-bottom-nav__item"
+      appLongPress
+      [appLongPressDisabled]="!isPatientMode"
+      (appLongPress)="onPatientModeNavLongPress()"
+      (click)="onPatientModeNavTap()"
+      aria-label="Caregiver. Press and hold for 3 seconds to disable Patient Mode.">
       <div class="nav-icon caregiver-icon app-bottom-nav__icon">
-        <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
+        <ion-icon name="lock-closed-outline"></ion-icon>
       </div>
       <span class="nav-label app-bottom-nav__label">Caregiver</span>
     </div>

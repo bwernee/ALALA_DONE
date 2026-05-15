@@ -101,6 +101,18 @@ const routes: Routes = [
     loadChildren: () => import('./pages/brain-game-category-select/brain-game-category-select.module').then(m => m.BrainGameCategorySelectPageModule)
   },
   {
+    path: 'memory-recall',
+    loadChildren: () => import('./pages/memory-recall-selection/memory-recall-selection.module').then(m => m.MemoryRecallSelectionPageModule)
+  },
+  {
+    path: 'memory-recall-personal',
+    loadChildren: () => import('./pages/memory-recall-personal/memory-recall-personal.module').then(m => m.MemoryRecallPersonalPageModule)
+  },
+  {
+    path: 'memory-recall-add-photo',
+    loadChildren: () => import('./pages/memory-recall-add-photo/memory-recall-add-photo.module').then(m => m.MemoryRecallAddPhotoPageModule)
+  },
+  {
     path: 'memory-recall-challenge',
     loadChildren: () => import('./pages/memory-recall-challenge/memory-recall-challenge.module').then(m => m.MemoryRecallChallengePageModule)
   },
@@ -110,6 +122,10 @@ const routes: Routes = [
       import('./pages/guess-the-silhouettes/guess-the-silhouettes.module').then(
         (m) => m.GuessTheSilhouettesPageModule
       ),
+  },
+  {
+    path: 'memory-flip',
+    loadChildren: () => import('./pages/memory-flip/memory-flip.module').then((m) => m.MemoryFlipPageModule),
   },
   {
     path: 'category-performance',

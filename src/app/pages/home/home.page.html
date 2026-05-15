@@ -1,8 +1,8 @@
 <ion-content
   class="lavender-content home-screen-content"
-  [scrollY]="true"
+  [scrollY]="false"
   [fullscreen]="false"
-  [forceOverscroll]="true">
+  [forceOverscroll]="false">
   <div class="home-screen-bg" aria-hidden="true"></div>
 
   <div class="lavender-container home-screen-wrap home-screen-wrap--v2">
@@ -13,7 +13,8 @@
           class="welcome-icon"
           [class.welcome-icon--placeholder]="!headerAvatarUrl"
           (click)="goToProfile()"
-          aria-label="Open profile">
+          [disabled]="isPatientMode"
+          [attr.aria-label]="isPatientMode ? 'Profile (caregiver only)' : 'Open profile'">
           <img *ngIf="headerAvatarUrl" [src]="headerAvatarUrl" alt="" />
           <ion-icon *ngIf="!headerAvatarUrl" name="person" aria-hidden="true"></ion-icon>
         </button>
@@ -120,7 +121,7 @@
       <span class="nav-label">Progress</span>
     </div>
     
-    <div class="nav-item caregiver-mode" (click)="onPatientModeToggle()">
+    <div class="nav-item caregiver-mode" (click)="onPatientModeNavTap()">
       <div class="nav-icon caregiver-icon">
         <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
       </div>
@@ -147,9 +148,15 @@
 
 <div class="patient-bottom-nav" *ngIf="isPatientMode">
   <div class="nav-container">
-    <div class="nav-item caregiver-mode active" (click)="onPatientModeToggle()">
+    <div
+      class="nav-item caregiver-mode active caregiver-mode--locked"
+      appLongPress
+      [appLongPressDisabled]="!isPatientMode"
+      (appLongPress)="onPatientModeNavLongPress()"
+      (click)="onPatientModeNavTap()"
+      aria-label="Caregiver. Press and hold for 3 seconds to disable Patient Mode.">
       <div class="nav-icon caregiver-icon">
-        <ion-icon [name]="isPatientMode ? 'lock-closed-outline' : 'lock-open-outline'"></ion-icon>
+        <ion-icon name="lock-closed-outline"></ion-icon>
       </div>
       <span class="nav-label">Caregiver</span>
     </div>

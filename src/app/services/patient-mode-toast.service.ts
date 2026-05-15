@@ -8,7 +8,7 @@ import { ToastController } from '@ionic/angular';
 export class PatientModeToastService {
   constructor(private toastCtrl: ToastController) {}
 
-  async showPatientModeOn(message = 'Patient Mode is on.'): Promise<void> {
+  async showPatientModeOn(message = 'Patient Mode Enabled'): Promise<void> {
     const toast = await this.toastCtrl.create({
       message,
       duration: 2600,
@@ -18,7 +18,7 @@ export class PatientModeToastService {
     await toast.present();
   }
 
-  async showStandardModeOn(message = 'Standard Mode is on.'): Promise<void> {
+  async showPatientModeDisabled(message = 'Patient Mode Disabled'): Promise<void> {
     const toast = await this.toastCtrl.create({
       message,
       duration: 2600,
@@ -26,5 +26,23 @@ export class PatientModeToastService {
       cssClass: 'app-toast-standard-mode-on',
     });
     await toast.present();
+  }
+
+  /** Shown when user taps Caregiver while Patient Mode is locked. */
+  async showLongPressHint(
+    message = 'Press and hold Caregiver for 3 seconds to unlock.'
+  ): Promise<void> {
+    const toast = await this.toastCtrl.create({
+      message,
+      duration: 2800,
+      position: 'top',
+      cssClass: 'app-toast-patient-mode-hint',
+    });
+    await toast.present();
+  }
+
+  /** @deprecated Use showPatientModeDisabled */
+  async showStandardModeOn(message = 'Patient Mode Disabled'): Promise<void> {
+    return this.showPatientModeDisabled(message);
   }
 }

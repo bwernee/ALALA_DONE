@@ -1,6 +1,7 @@
-import { ChangeDetectorRef, Component, OnInit, ViewChild, ElementRef } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild, ElementRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { ActionSheetController, AlertController, ModalController, ViewWillEnter } from '@ionic/angular';
+import { ActionSheetController, AlertController, LoadingController, ModalController, ViewWillEnter } from '@ionic/angular';
+import { withDeletingSpinner } from '../../utils/delete-loading.util';
 import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
 import {
   FirebaseService,
@@ -8,8 +9,9 @@ import {
   TrustedPatientInvite
 } from '../../services/firebase.service';
 import { ConfirmService } from '../../services/confirm.service';
-import { PatientModeToastService } from '../../services/patient-mode-toast.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
+import { validateProfileImageDataUrl, validateProfileImageFile } from '../../utils/profile-image-validation.util';
 
 @Component({
   selector: 'app-settings',
@@ -17,7 +19,8 @@ import { PatientFooterNavService } from '../../services/patient-footer-nav.servi
   styleUrls: ['./settings.page.scss'],
   standalone: false
 })
-export class SettingsPage implements OnInit, ViewWillEnter {
+export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
+  private patientModeChangedListener?: (e: Event) => void;
   userData: any = {};
   isPatientMode: boolean = false;
 
@@ -29,23 +32,6 @@ export class SettingsPage implements OnInit, ViewWillEnter {
   
   private readonly ALPHABET = '23456789BCDFGHJKLMNPQRSTVWXZ';
 
-  
-  hasPin = false;
-  maskedPin = 'Not set';
-  revealedPin = '';
-  showMasked = true;
-  isEditingPassword = false;
-
-
-  saving = false;
-
-  
-  form = { currentPin: '', newPin: '', confirmPin: '' };
-  showCurrent = false;
-  showNew = false;
-  showConfirm = false;
-
-  
   isEditingName = false;
   isEditingEmail = false;
   nameDraft = '';
@@ -83,21 +69,33 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     private actionSheetCtrl: ActionSheetController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
-    private patientModeToast: PatientModeToastService,
+    private loadingCtrl: LoadingController,
+    public patientMode: PatientModeService,
     private cdr: ChangeDetectorRef,
     public patientFooterNav: PatientFooterNavService
   ) {}
 
   async ngOnInit() {
     await this.loadUserDataFromFirebase();
-    await this.loadPinState();
     await this.initTrustedFamilyPanel();
-    this.checkPatientMode();
+    this.syncPatientMode();
+
+    this.patientModeChangedListener = (e: Event) => {
+      this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
+      this.cdr.markForCheck();
+    };
+    window.addEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+  }
+
+  ngOnDestroy(): void {
+    if (this.patientModeChangedListener) {
+      window.removeEventListener('patientMode-changed', this.patientModeChangedListener as EventListener);
+    }
   }
 
   /** Refresh “who we’re inviting for” when returning from Patients (no dropdown). */
   async ionViewWillEnter() {
-    await this.loadPinState();
+    this.syncPatientMode();
     await this.refreshTrustedFamilyPatientContext();
   }
 
@@ -223,8 +221,19 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     input.value = '';
     if (!file) return;
 
+    const fileCheck = validateProfileImageFile(file);
+    if (!fileCheck.ok) {
+      await this.toast(fileCheck.message, 'warning');
+      return;
+    }
+
     try {
       const dataUrl = await this.readFileAsDataURL(file);
+      const dataCheck = validateProfileImageDataUrl(dataUrl);
+      if (!dataCheck.ok) {
+        await this.toast(dataCheck.message, 'warning');
+        return;
+      }
       this.userData = { ...(this.userData || {}), photo: dataUrl };
       localStorage.setItem('userData', JSON.stringify(this.userData));
       window.dispatchEvent(new CustomEvent('user-profile-updated'));
@@ -302,40 +311,6 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     this.emailDraft = '';
   }
 
-  
-
-  async loadPinState() {
-    try {
-      const currentUser = this.firebaseService.getCurrentUser();
-      if (!currentUser) {
-        this.hasPin = false;
-        this.maskedPin = 'Not set';
-        this.revealedPin = '';
-        return;
-      }
-
-      const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-      this.hasPin = !!savedPin;
-      if (savedPin) {
-        this.maskedPin = this.makeMask(savedPin.length);
-        this.revealedPin = savedPin;
-      } else {
-        this.maskedPin = 'Not set';
-        this.revealedPin = '';
-      }
-    } catch (error) {
-      console.error('Failed to load caregiver password:', error);
-      this.hasPin = false;
-      this.maskedPin = 'Not set';
-      this.revealedPin = '';
-    }
-  }
-
-  makeMask(len: number) {
-    const dots = Array(len).fill('•').join('');
-    return len > 4 ? dots.replace(/(.{4})/g, '$1 ').trim() : dots;
-  }
-
   /** First segment before comma, else first word (e.g. "yo, yo" → "yo"). */
   displayFirstName(label: string): string {
     const t = (label || '').trim();
@@ -351,138 +326,6 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     if (name) return this.displayFirstName(name);
     return (g.familyMemberId || '').trim();
   }
-
-  async savePin() {
-    if (this.saving) return;
-    this.saving = true;
-
-    try {
-      const currentUser = this.firebaseService.getCurrentUser();
-      if (!currentUser) {
-        await this.toast('User not authenticated', 'danger');
-        this.saving = false;
-        return;
-      }
-
-      const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-      const wasUpdatingExistingPin = !!savedPin;
-
-      if (savedPin) {
-        this.hasPin = true;
-        this.maskedPin = this.makeMask(savedPin.length);
-        this.revealedPin = savedPin;
-      } else {
-        this.hasPin = false;
-        this.maskedPin = 'Not set';
-        this.revealedPin = '';
-      }
-      this.cdr.detectChanges();
-
-      if (savedPin) {
-        const cur = (this.form.currentPin || '').trim();
-        if (!cur) {
-          await this.toast('Enter your current password in the form, then save again.', 'warning');
-          this.saving = false;
-          return;
-        }
-        if (cur !== savedPin) {
-          await this.toast('Current password is incorrect', 'danger');
-          this.saving = false;
-          return;
-        }
-      }
-
-      if (!this.form.newPin || !this.form.confirmPin) {
-        await this.toast('Enter and confirm the new password', 'warning');
-        this.saving = false; return;
-      }
-      if (this.form.newPin.length < 4 || this.form.newPin.length > 32) {
-        await this.toast('Password must be 4 to 32 characters', 'warning');
-        this.saving = false; return;
-      }
-      if (this.form.newPin !== this.form.confirmPin) {
-        await this.toast('New passwords do not match', 'danger');
-        this.saving = false; return;
-      }
-
-      
-      await this.firebaseService.setCaregiverPassword(currentUser.uid, this.form.newPin);
-      
-      this.form = { currentPin: '', newPin: '', confirmPin: '' };
-      this.showCurrent = this.showNew = this.showConfirm = false;
-      this.isEditingPassword = false; 
-
-      await this.loadPinState();
-      await this.toast(wasUpdatingExistingPin ? 'Password updated' : 'Password set', 'success');
-      
-    } catch (error) {
-      console.error('Failed to save caregiver password:', error);
-      await this.toast('Failed to save password. Please try again.', 'danger');
-    }
-    
-    this.saving = false;
-  }
-
-  async promptRemovePin() {
-    const modal = await this.modalCtrl.create({
-      component: PasswordEntryModalComponent,
-      cssClass: 'app-password-entry-sheet',
-      componentProps: {
-        title: 'Remove password',
-        message: 'Enter your current caregiver password to remove it.',
-        primaryButtonText: 'Remove',
-        fields: [
-          {
-            key: 'pin',
-            label: 'Current password',
-            placeholder: 'Current password',
-            maxlength: 32,
-            autocomplete: 'off',
-          },
-        ],
-      },
-    });
-    await modal.present();
-    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
-    if (!data?.confirmed || !data.values) return;
-    await this.removePin(data.values['pin']);
-  }
-
-  async removePin(inputPin?: string) {
-    try {
-      const currentUser = this.firebaseService.getCurrentUser();
-      if (!currentUser) {
-        await this.toast('User not authenticated', 'danger');
-        return false;
-      }
-
-      const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-      if (!savedPin) {
-        await this.toast('No password to remove', 'warning');
-        return false;
-      }
-
-      if (!inputPin || inputPin !== savedPin) {
-        await this.toast('Incorrect password', 'danger');
-        return false;
-      }
-
-      await this.firebaseService.removeCaregiverPassword(currentUser.uid);
-      await this.loadPinState();
-      await this.toast('Password removed', 'success');
-      return true;
-    } catch (error) {
-      console.error('Failed to remove caregiver password:', error);
-      await this.toast('Failed to remove password. Please try again.', 'danger');
-      return false;
-    }
-  }
-
-  toggleMask() {
-    this.showMasked = !this.showMasked;
-  }
-
-  
 
   goToPatientsDashboard() {
     this.router.navigate(['/patients-dashboard']);
@@ -777,117 +620,21 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     }
   }
 
-  async onPatientModeToggle() {
-    if (!this.isPatientMode) {
-      // Trying to enter patient mode
-      await this.enablePatientMode();
-      return;
-    }
-    // Already in patient mode - prompt to exit
-    await this.promptExitPatientMode();
+  onPatientModeNavTap(): void {
+    void this.patientMode.onNavTap().then(() => this.syncPatientMode());
   }
 
-  private async enablePatientMode() {
-    try {
-      const currentUser = this.firebaseService.getCurrentUser();
-      if (!currentUser) {
-        await this.toast('User not authenticated', 'danger');
-        return;
-      }
-
-      const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-
-      if (!savedPin) {
-        await this.confirmService.notify(
-          'Create a caregiver password first in the Caregiver Password section above.',
-          'Password required'
-        );
-        return;
-      }
-
-      const ok = await this.confirmService.confirm({
-        title: 'Enter Patient Mode?',
-        message: 'You will need your caregiver password to exit Patient Mode.',
-        confirmText: 'Continue',
-        cancelText: 'Cancel'
-      });
-      if (!ok) return;
-
-      try {
-        localStorage.setItem('pendingPatientMode', 'true');
-      } catch {}
-      this.router.navigate(['/home']).catch(err => {
-        console.error('Navigation to home failed from settings:', err);
-      });
-    } catch (err) {
-      console.error('Error enabling patient mode from settings:', err);
-    }
+  onPatientModeNavLongPress(): void {
+    void this.patientMode.onNavLongPress().then(() => this.syncPatientMode());
   }
 
-  private async promptExitPatientMode() {
-    const currentUser = this.firebaseService.getCurrentUser();
-    if (!currentUser) {
-      await this.toast('User not authenticated', 'danger');
-      return;
-    }
-
-    const modal = await this.modalCtrl.create({
-      component: PasswordEntryModalComponent,
-      cssClass: 'app-password-entry-sheet',
-      componentProps: {
-        title: 'Exit Patient Mode',
-        message: 'Enter your caregiver password to return to standard mode.',
-        primaryButtonText: 'Unlock',
-        fields: [
-          {
-            key: 'pin',
-            label: 'Password',
-            placeholder: 'Enter password',
-            maxlength: 32,
-            autocomplete: 'off',
-          },
-        ],
-      },
-    });
-    await modal.present();
-    const { data } = await modal.onDidDismiss<{ confirmed?: boolean; values?: Record<string, string> }>();
-    if (!data?.confirmed || !data.values) return;
-    const entered = (data.values['pin'] || '').trim();
-    const savedPin = await this.firebaseService.getCaregiverPassword(currentUser.uid);
-    if (entered === savedPin) {
-      this.isPatientMode = false;
-      localStorage.setItem('patientMode', 'false');
-      await this.patientModeToast.showStandardModeOn();
-      window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: false }));
-    } else {
-      await this.confirmService.notify('That password doesn’t match.', 'Try again');
-    }
-  }
-
-  startPasswordEdit() {
-    this.isEditingPassword = true;
-    
-    this.form = {
-      currentPin: '',
-      newPin: '',
-      confirmPin: ''
-    };
-  }
-
-  cancelPasswordEdit() {
-    this.isEditingPassword = false;
-    
-    this.form = {
-      currentPin: '',
-      newPin: '',
-      confirmPin: ''
-    };
+  private syncPatientMode(): void {
+    this.isPatientMode = this.patientMode.isPatientModeEnabled();
+    this.cdr.markForCheck();
   }
 
   private checkPatientMode() {
-    
-    const patientMode = localStorage.getItem('patientMode');
-    this.isPatientMode = patientMode === 'true';
+    this.syncPatientMode();
   }
 
   goBack() {
@@ -912,10 +659,10 @@ export class SettingsPage implements OnInit, ViewWillEnter {
 
     const modal = await this.modalCtrl.create({
       component: PasswordEntryModalComponent,
-      cssClass: 'app-password-entry-sheet',
+      cssClass: 'app-confirm-modal',
       componentProps: {
         title: 'Change login password',
-        message: 'Updates your Firebase sign-in password. This is not the Patient Mode PIN.',
+        message: 'Updates your Firebase sign-in password.',
         primaryButtonText: 'Update',
         fields: [
           { key: 'cur', label: 'Current password', placeholder: 'Current password', autocomplete: 'current-password' },
@@ -993,7 +740,9 @@ export class SettingsPage implements OnInit, ViewWillEnter {
     if (!ok2) return;
 
     try {
-      await this.firebaseService.deletePatient(selectedPatientId);
+      await withDeletingSpinner(this.loadingCtrl, async () => {
+        await this.firebaseService.deletePatient(selectedPatientId);
+      });
       await this.confirmService.notify('Patient was deleted.', 'Deleted');
       this.router.navigate(['/patients-dashboard']);
     } catch (error) {

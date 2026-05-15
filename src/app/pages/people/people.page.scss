@@ -328,6 +328,7 @@
 
 .audio-shell {
   position: relative;
+  z-index: 3;
   width: 100%;
   min-height: 140px;
   display: flex;
@@ -335,6 +336,14 @@
   align-items: center;
   justify-content: flex-start;
   padding: 4px 0 8px;
+  touch-action: manipulation;
+}
+
+.audio-player,
+.small-play-btn {
+  touch-action: manipulation;
+  position: relative;
+  z-index: 4;
 }
 
 .audio-shell--no-audio .audio-player--ghost {

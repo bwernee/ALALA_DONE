@@ -21,6 +21,7 @@ import { Storage, ref, uploadBytes, getDownloadURL, deleteObject } from '@angula
 import { CloudinaryService } from './cloudinary.service';
 import { calculateAge, formatFullName, readPatientDetailsDisplayNameFromLocalStorage } from '../utils/patient-utils';
 import { emptyCategoryStatsRows, stripAccuracyFromRecordRows } from '../utils/game-category-stats';
+import { buildStatsPayloadForFirebase } from '../utils/sync-user-progress-stats';
 import { resolveAuthEmailOrPhone } from '../utils/auth-email.utils';
 
 /** Firestore UID of the caregiver who owns the selected patient's data (trusted family uses another user's patient tree). */
@@ -38,6 +39,8 @@ export interface TrustedPatientInvite {
   /** Caregiver profile image (denormalized for notifications). */
   caregiverPhotoUrl?: string;
   patientName?: string;
+  /** Patient profile image for notification rows (which patient the invite is for). */
+  patientPhotoUrl?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -64,6 +67,8 @@ export interface PatientFamilyAccessRequest {
   /** Requester profile image (denormalized for notifications). */
   requesterPhotoUrl?: string;
   patientName?: string;
+  /** Patient profile image for join-code rows (which patient access is for). */
+  patientPhotoUrl?: string;
   /** Owning caregiver display name (for trusted family UI). */
   caregiverName?: string;
   /** Owning caregiver profile image (denormalized for notifications). */
@@ -318,6 +323,14 @@ interface GameSession {
   totalTime: number;
   skipped: number;
   timestamp: string;
+  /** Memory Recall: split statistics chart (Quick vs Personal). */
+  memoryRecallMode?: 'quick' | 'personal';
+  /** Memory Flip round summary (optional). */
+  matchedPairs?: number;
+  wrongAttempts?: number;
+  completionPercentage?: number;
+  totalMoves?: number;
+  completed?: boolean;
 }
 
 interface UserCategory {
@@ -871,6 +884,11 @@ export class FirebaseService {
     });
 
     await setDoc(doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'memoryRecallPictures', cardId), data);
+    try {
+      window.dispatchEvent(new CustomEvent('memory-recall-picture-created', { detail: { cardId } }));
+    } catch {
+      /* noop */
+    }
     return cardId;
   }
 
@@ -1034,6 +1052,7 @@ export class FirebaseService {
           label: d.label,
           image: d.src || d.image,
           audio: d.audio || undefined,
+          audioPath: d.audioPath || undefined,
           duration: d.duration || 0,
           // Card docs often omit `category`; collection path is authoritative (matches getGameFlashcardsOnce).
           category: ((d.category || '') as string).trim() || (d._bucket as string) || '',
@@ -1109,7 +1128,7 @@ export class FirebaseService {
       }
     }
     const mapped = out
-      .map((d: any) => ({ id: d.id, label: d.label, image: d.src || d.image, audio: d.audio || undefined, duration: d.duration || 0, category: (d.category || '').toString(), createdAt: d.createdAt, categoryId: d.categoryId }))
+      .map((d: any) => ({ id: d.id, label: d.label, image: d.src || d.image, audio: d.audio || undefined, audioPath: d.audioPath || undefined, duration: d.duration || 0, category: (d.category || '').toString(), createdAt: d.createdAt, categoryId: d.categoryId }))
       .filter((c: any) => !!c.label && !!c.image);
     const seen = new Set<string>();
     const unique = mapped.filter((c: any) => { const k = `${c.category}::${c.label.toLowerCase()}::${c.image}`; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -1177,7 +1196,7 @@ export class FirebaseService {
     }
   }
 
-  async getCustomCategoryCards(categoryId: string): Promise<Array<{ id: string; label: string; image: string; audio?: string; duration?: number; createdAt?: number }>> {
+  async getCustomCategoryCards(categoryId: string): Promise<Array<{ id: string; label: string; image: string; audio?: string; audioPath?: string; duration?: number; createdAt?: number }>> {
     const cgId = this.getPatientDataCaregiverId();
     const pid = this.getPatientId();
     if (!cgId || !pid) return [];
@@ -1197,6 +1216,7 @@ export class FirebaseService {
             label: data['label'] || 'Untitled',
             image: data['src'] || data['image'] || '',
             audio: data['audio'] || undefined,
+            audioPath: data['audioPath'] || undefined,
             duration: data['duration'] || 0,
             createdAt: data['createdAt'] || Date.now()
           };
@@ -1233,7 +1253,12 @@ export class FirebaseService {
     const out: any = {};
     Object.keys(obj || {}).forEach(k => {
       const v = (obj as any)[k];
-      if (v === undefined) return; 
+      if (v === undefined) return;
+      // Inline audio (base64/blob) can exceed Firestore's 1MB document limit.
+      if (k === 'audio' && typeof v === 'string' && /^(data:|blob:)/i.test(v)) {
+        console.warn('sanitizeForFirestore: dropped inline audio payload');
+        return;
+      }
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         out[k] = this.sanitizeForFirestore(v);
       } else {
@@ -1571,6 +1596,24 @@ export class FirebaseService {
     } catch (e) {
       console.warn('Brain streak update skipped:', e);
     }
+
+    try {
+      let allSessions: any[] = [];
+      try {
+        allSessions = await this.getUserGameSessions();
+      } catch {
+        const localKey = `gameSessions_${pid || user.uid}`;
+        try {
+          allSessions = JSON.parse(localStorage.getItem(localKey) || '[]');
+        } catch {
+          allSessions = [];
+        }
+      }
+      const statsData = buildStatsPayloadForFirebase(allSessions);
+      await this.updateUserStats(statsData);
+    } catch (e) {
+      console.warn('User progress stats sync to Firebase skipped:', e);
+    }
   }
 
   async getUserGameSessions(userId?: string): Promise<GameSession[]> {
@@ -1808,9 +1851,10 @@ export class FirebaseService {
     try {
       console.log(' uploadVideoToCloudinaryFixed - Caregiver:', cgId, 'Patient:', pid);
       console.log(' uploadVideoToCloudinaryFixed - Starting Cloudinary upload...');
-      
+
+      const trimmedTitle = (title || '').trim();
       const cloudinaryResult = await this.cloudinaryService.uploadVideo(file, {
-        title: title || file.name || 'Untitled Video',
+        title: trimmedTitle || undefined,
         folder: `alala/caregiver/${cgId}/patients/${pid}/videos`,
         userId: `${cgId}_${pid}`,
         description: `Video uploaded for patient ${pid}`
@@ -1828,7 +1872,7 @@ export class FirebaseService {
         videoUrl: cloudinaryResult.secureUrl,
         // Use a real thumbnail (first frame) instead of the mp4 URL.
         thumbnailUrl: this.cloudinaryService.getVideoThumbnail(cloudinaryResult.publicId, { so: 0 }),
-        title: title || file.name || 'Untitled Video',
+        ...(trimmedTitle ? { title: trimmedTitle } : {}),
         duration: cloudinaryResult.duration,
         createdAt: Date.now(),
         width: cloudinaryResult.width,
@@ -3689,6 +3733,7 @@ export class FirebaseService {
     const cn = x['caregiverName'];
     const pn = x['patientName'];
     const cph = x['caregiverPhotoUrl'];
+    const pph = x['patientPhotoUrl'];
     return {
       id: d.id,
       caregiverId: String(x['caregiverId'] || ''),
@@ -3699,6 +3744,7 @@ export class FirebaseService {
       caregiverPhotoUrl:
         typeof cph === 'string' && cph.trim() ? cph.trim() : undefined,
       patientName: typeof pn === 'string' && pn.trim() ? pn.trim() : undefined,
+      patientPhotoUrl: typeof pph === 'string' && pph.trim() ? pph.trim() : undefined,
       createdAt: coerceFirestoreIsoDate(x['createdAt']),
       updatedAt: coerceFirestoreIsoDate(x['updatedAt'])
     };
@@ -3873,6 +3919,17 @@ export class FirebaseService {
     const patientLabel = await this.getSelectedPatientDisplayNameForCaregiverPatient(caregiverId, pid);
     const caregiverPhoto =
       typeof cgProfile?.photo === 'string' && cgProfile.photo.trim() ? cgProfile.photo.trim() : undefined;
+    let patientPhoto: string | undefined;
+    try {
+      const patientRef = doc(this.firestore, 'caregiver', caregiverId, 'patients', pid);
+      const patientSnap = await getDoc(patientRef);
+      if (patientSnap.exists()) {
+        const ph = (patientSnap.data() as Record<string, unknown>)['photo'];
+        if (typeof ph === 'string' && ph.trim()) patientPhoto = ph.trim();
+      }
+    } catch {
+      patientPhoto = undefined;
+    }
 
     await addDoc(collection(this.firestore, 'trustedPatientInvites'), {
       caregiverId,
@@ -3882,6 +3939,7 @@ export class FirebaseService {
       caregiverName: cgProfile?.name || cgProfile?.firstName || '',
       caregiverPhotoUrl: caregiverPhoto,
       patientName: patientLabel,
+      patientPhotoUrl: patientPhoto,
       createdAt: new Date().toISOString()
     });
   }
@@ -3936,6 +3994,22 @@ export class FirebaseService {
       /* ignore */
     }
     return 'Patient';
+  }
+
+  /** Patient root `photo` under `caregiver/{caregiverId}/patients/{patientId}` (notification avatars). */
+  async getPatientProfilePhotoForCaregiverPatient(caregiverId: string, patientId: string): Promise<string> {
+    const cg = (caregiverId || '').trim();
+    const pid = (patientId || '').trim();
+    if (!cg || !pid) return '';
+    try {
+      const patientRef = doc(this.firestore, 'caregiver', cg, 'patients', pid);
+      const snap = await getDoc(patientRef);
+      if (!snap.exists()) return '';
+      const ph = (snap.data() as Record<string, unknown>)['photo'];
+      return typeof ph === 'string' && ph.trim() ? ph.trim() : '';
+    } catch {
+      return '';
+    }
   }
 
   async acceptTrustedPatientInvite(inviteId: string): Promise<void> {
@@ -4040,6 +4114,7 @@ export class FirebaseService {
     const cgNameRaw = x['caregiverName'];
     const rqPh = x['requesterPhotoUrl'];
     const cgPh = x['caregiverPhotoUrl'];
+    const ptPh = x['patientPhotoUrl'];
     return {
       id: d.id,
       caregiverId: String(x['caregiverId'] || ''),
@@ -4049,6 +4124,7 @@ export class FirebaseService {
       requesterPhotoUrl:
         typeof rqPh === 'string' && rqPh.trim() ? rqPh.trim() : undefined,
       patientName: x['patientName'] as string | undefined,
+      patientPhotoUrl: typeof ptPh === 'string' && ptPh.trim() ? ptPh.trim() : undefined,
       caregiverName: typeof cgNameRaw === 'string' && cgNameRaw.trim() ? cgNameRaw.trim() : undefined,
       caregiverPhotoUrl:
         typeof cgPh === 'string' && cgPh.trim() ? cgPh.trim() : undefined,
@@ -4209,6 +4285,18 @@ export class FirebaseService {
       typeof profile?.photo === 'string' && profile.photo.trim() ? profile.photo.trim() : undefined;
     const ts = new Date().toISOString();
 
+    let patientPhoto: string | undefined;
+    try {
+      const patientRef = doc(this.firestore, 'caregiver', caregiverId, 'patients', patientId);
+      const patientSnap = await getDoc(patientRef);
+      if (patientSnap.exists()) {
+        const ph = (patientSnap.data() as Record<string, unknown>)['photo'];
+        if (typeof ph === 'string' && ph.trim()) patientPhoto = ph.trim();
+      }
+    } catch {
+      patientPhoto = undefined;
+    }
+
     await addDoc(collection(this.firestore, 'patientFamilyAccessRequests'), {
       caregiverId,
       patientId,
@@ -4216,6 +4304,7 @@ export class FirebaseService {
       requesterName,
       requesterPhotoUrl: requesterPhoto,
       patientName,
+      patientPhotoUrl: patientPhoto,
       caregiverName: caregiverName || undefined,
       caregiverPhotoUrl: caregiverPhoto,
       status: 'pending',

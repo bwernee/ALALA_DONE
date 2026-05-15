@@ -1,0 +1,107 @@
+<ion-content class="mrp-content lavender-content" [scrollY]="false" fullscreen>
+  <div class="container">
+    <app-global-header>
+      <div gh-left>
+        <ion-buttons>
+          <ion-button class="back-btn" fill="clear" (click)="goBack()" aria-label="Back">
+            <ion-icon name="arrow-back-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+      </div>
+      <div gh-center>
+        <div class="app-header__body">
+          <h1 class="app-header__title">Personal Recall</h1>
+          <p class="app-header__subtitle">Your photos, gentle play</p>
+        </div>
+      </div>
+    </app-global-header>
+
+    <section class="panel panel--patient-launch" *ngIf="isPatientMode && patientLaunchBusy">
+      <div class="patient-launch-inner">
+        <ion-spinner name="crescent" color="primary"></ion-spinner>
+        <p>Getting your game ready…</p>
+      </div>
+    </section>
+
+    <ng-container *ngIf="!(isPatientMode && patientLaunchBusy)">
+    <section class="panel panel--start-top" *ngIf="pictures.length && !isPatientMode">
+      <ion-button class="big-btn mrp-btn-start" expand="block" [disabled]="!canStartGame" (click)="startGame()">
+        Start game
+      </ion-button>
+      <p class="subhint subhint--center" *ngIf="!canStartGame">
+        Choose at least {{ minForGame }} photos below to unlock Start game.
+      </p>
+    </section>
+
+    <section class="panel panel--intro" *ngIf="!isPatientMode">
+      <p class="hint">
+        Save up to <strong>{{ maxUploads }}</strong> photos. Choose at least <strong>{{ minForGame }}</strong> for the game.
+        Each round studies <strong>3</strong> of your picks, then you find them among <strong>6</strong> cards.
+      </p>
+      <div class="action-row">
+        <ion-button class="big-btn mrp-btn-add" expand="block" (click)="goToAddPhoto()">
+          <ion-icon slot="start" name="add-circle-outline" aria-hidden="true"></ion-icon>
+          Add image
+        </ion-button>
+      </div>
+      <div class="action-row" *ngIf="pictures.length">
+        <ion-button
+          class="big-btn secondary"
+          expand="block"
+          fill="outline"
+          (click)="toggleBulkDeleteMode()">
+          {{ bulkDeleteMode ? 'Done choosing' : 'Select photos to remove' }}
+        </ion-button>
+      </div>
+      <div class="bulk-toolbar" *ngIf="bulkDeleteMode && pictures.length">
+        <ion-button size="small" fill="clear" (click)="selectAllForBulkDelete()">Select all</ion-button>
+        <ion-button size="small" fill="clear" (click)="clearBulkDeleteSelection()">Clear</ion-button>
+        <ion-button
+          size="small"
+          color="danger"
+          fill="solid"
+          [disabled]="bulkDeleteIds.size === 0"
+          (click)="deleteBulkSelected()">
+          Delete ({{ bulkDeleteIds.size }})
+        </ion-button>
+      </div>
+    </section>
+
+    <section class="panel panel--gallery" *ngIf="pictures.length; else emptyState">
+      <h2 class="panel-title">Your saved photos</h2>
+      <p class="subhint" *ngIf="!isPatientMode">{{ selectedGameCount }} selected for the next game</p>
+      <p class="subhint subhint--patient-readonly" *ngIf="isPatientMode">
+        These are your family photos for this game. Your caregiver adds or changes them when not in Patient Mode.
+      </p>
+      <div class="photo-grid">
+        <article
+          class="photo-card"
+          [class.photo-card--picked]="!bulkDeleteMode && gamePickIds.has(pic.id)"
+          [class.photo-card--bulk-picked]="bulkDeleteMode && bulkDeleteIds.has(pic.id)"
+          [class.photo-card--patient-readonly]="isPatientMode"
+          *ngFor="let pic of pictures"
+          [attr.role]="isPatientMode ? 'img' : 'checkbox'"
+          [attr.aria-checked]="isPatientMode ? null : (bulkDeleteMode ? bulkDeleteIds.has(pic.id) : gamePickIds.has(pic.id))"
+          [attr.aria-label]="isPatientMode ? 'Family photo' : (bulkDeleteMode ? 'Mark photo for removal' : 'Include photo in the next game')"
+          [attr.tabindex]="isPatientMode ? null : 0"
+          (click)="onPhotoCardTap(pic, $event)"
+          (keydown.enter)="onPhotoCardKeydown(pic, $event)"
+          (keydown.space)="onPhotoCardKeydown(pic, $event)">
+          <div class="photo-card__thumb-wrap">
+            <img class="photo-card__thumb" [src]="pic.src" alt="" decoding="async" />
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <ng-template #emptyState>
+      <section class="panel panel--empty">
+        <p class="hint" *ngIf="!isPatientMode">No photos yet. Tap <strong>Add image</strong> to upload your first one.</p>
+        <p class="hint" *ngIf="isPatientMode">
+          No family photos yet. Your caregiver can add them from Memory Recall → Personal Recall when not in Patient Mode.
+        </p>
+      </section>
+    </ng-template>
+    </ng-container>
+  </div>
+</ion-content>

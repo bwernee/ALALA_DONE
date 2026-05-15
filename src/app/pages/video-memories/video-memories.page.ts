@@ -36,6 +36,7 @@ import { Capacitor } from '@capacitor/core';
 import { FirebaseService } from '../../services/firebase.service';
 import { MediaService } from '../../services/media.service';
 import { ConfirmService } from '../../services/confirm.service';
+import { withDeletingSpinner } from '../../utils/delete-loading.util';
 import { Location } from '@angular/common';
 import { ConfirmModalComponent } from '../../shared/confirm-modal/confirm-modal.component';
 import { CloudinaryService } from '../../services/cloudinary.service';
@@ -100,6 +101,9 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   
   /** Whether patient mode is enabled (hides some controls) */
   isPatientMode = false;
+
+  /** Inline grid playback index in Patient Mode (-1 = none). */
+  patientPlayingIndex = -1;
 
   /** Loading state for initial subscription fetch */
   isLoading = true;
@@ -174,6 +178,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   // Reels viewer state
   showReels = false;
   reelsActiveIndex = 0;
+  reelsIsPlaying = true;
+  private reelsUserPaused = false;
   private reelsMuted = false;
   showReelsMenu = false;
   reelsActiveCurrent = 0;
@@ -302,6 +308,57 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.openReelsAt(index);
   }
 
+  isPatientVideoPlaying(index: number): boolean {
+    return this.isPatientMode && this.patientPlayingIndex === index;
+  }
+
+  async togglePatientGridVideo(index: number, ev?: Event): Promise<void> {
+    try {
+      ev?.stopPropagation();
+    } catch {
+      /* noop */
+    }
+    const videoEl = document.querySelector(
+      `video.patient-grid-video[data-patient-video-index="${index}"]`
+    ) as HTMLVideoElement | null;
+    if (!videoEl) return;
+
+    if (this.patientPlayingIndex === index && !videoEl.paused) {
+      videoEl.pause();
+      this.patientPlayingIndex = -1;
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.stopAllPatientGridVideos();
+    try {
+      videoEl.muted = false;
+      await videoEl.play();
+      this.patientPlayingIndex = index;
+    } catch (err) {
+      console.warn('Patient grid video play failed:', err);
+      this.patientPlayingIndex = -1;
+    }
+    this.cdr.markForCheck();
+  }
+
+  private stopAllPatientGridVideos(): void {
+    document.querySelectorAll('video.patient-grid-video').forEach((el) => {
+      const v = el as HTMLVideoElement;
+      try {
+        v.pause();
+        v.currentTime = 0;
+      } catch {
+        /* noop */
+      }
+    });
+    this.patientPlayingIndex = -1;
+  }
+
+  videoHasTitle(video: VideoView): boolean {
+    return !!(video.label || '').trim();
+  }
+
   onRowVideoEdit(video: VideoView, ev: Event): void {
     try {
       ev.stopPropagation();
@@ -404,10 +461,12 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   ionViewWillEnter() {
     this.syncPatientMode();
+    this.stopAllPatientGridVideos();
     this.cdr.detectChanges();
   }
 
   ngOnDestroy(): void {
+    this.stopAllPatientGridVideos();
     // Remove event listeners
     if (this.patientModeListener) {
       window.removeEventListener('patientMode-changed', this.patientModeListener);
@@ -1015,7 +1074,10 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   // ═══════════════════════════════════════════════════════════════════════════════
 
   openReelsAt(index: number): void {
+    this.stopAllPatientGridVideos();
     this.reelsActiveIndex = Math.max(0, Math.min(index, this.videos.length - 1));
+    this.reelsUserPaused = false;
+    this.reelsIsPlaying = true;
     this.reelsMuted = false;
     this.showReelsMenu = false;
     this.reelsActiveCurrent = 0;
@@ -1040,6 +1102,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   closeReels(): void {
     // Make close feel instant: hide first, then pause/cleanup next frame.
+    this.stopAllPatientGridVideos();
     this.showReels = false;
     this.showReelsMenu = false;
     this.openRowMenuVideoId = null;
@@ -1090,6 +1153,41 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   toggleReelMute(_: number): void {
     this.reelsMuted = !this.reelsMuted;
     this.reelVideoRefs?.forEach((r) => (r.nativeElement.muted = this.reelsMuted));
+  }
+
+  toggleReelsPlayPause(ev?: Event): void {
+    try {
+      ev?.stopPropagation();
+    } catch {
+      /* noop */
+    }
+    const v = this.reelVideoRefs?.get(this.reelsActiveIndex)?.nativeElement;
+    if (!v) return;
+    if (v.paused) {
+      this.reelsUserPaused = false;
+      v.play()
+        .then(() => {
+          this.reelsIsPlaying = true;
+          this.cdr.detectChanges();
+        })
+        .catch(() => {});
+    } else {
+      try {
+        v.pause();
+      } catch {
+        /* noop */
+      }
+      this.reelsUserPaused = true;
+      this.reelsIsPlaying = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  onReelPlayStateChange(index: number, playing: boolean): void {
+    if (!this.showReels || index !== this.reelsActiveIndex) return;
+    this.reelsIsPlaying = playing;
+    if (playing) this.reelsUserPaused = false;
+    this.cdr.detectChanges();
   }
 
   toggleReelsMenu(ev: Event): void {
@@ -1190,19 +1288,45 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     if (!feed) return;
     const h = feed.clientHeight || window.innerHeight;
     const idx = Math.max(0, Math.min(Math.round(feed.scrollTop / Math.max(h, 1)), this.videos.length - 1));
+    const indexChanged = idx !== this.reelsActiveIndex;
     this.reelsActiveIndex = idx;
-    this.reelsActiveCurrent = 0;
-    this.reelsActiveDuration = 0;
+    if (indexChanged) {
+      this.reelsUserPaused = false;
+      this.reelsActiveCurrent = 0;
+      this.reelsActiveDuration = 0;
+    }
 
     this.reelVideoRefs?.forEach((r, i) => {
       const v = r.nativeElement;
       v.muted = this.reelsMuted;
       v.playsInline = true;
       if (i === idx) {
-        v.play().catch(() => {});
+        if (this.reelsUserPaused) {
+          try {
+            v.pause();
+          } catch {
+            /* noop */
+          }
+          this.reelsIsPlaying = false;
+        } else {
+          v.play()
+            .then(() => {
+              this.reelsIsPlaying = true;
+              this.cdr.detectChanges();
+            })
+            .catch(() => {});
+        }
       } else {
-        try { v.pause(); } catch {}
-        try { v.currentTime = 0; } catch {}
+        try {
+          v.pause();
+        } catch {
+          /* noop */
+        }
+        try {
+          v.currentTime = 0;
+        } catch {
+          /* noop */
+        }
       }
     });
   }
@@ -1220,7 +1344,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
       const meta: VideoMeta = {
         id: uploadResult.id,
         path: '',
-        label: uploadResult.title,
+        label: (uploadResult.title || '').trim() || undefined,
         createdAt: Date.now(),
         poster: uploadResult.thumbnailUrl
       };
@@ -1386,16 +1510,13 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
       const video = this.videos[index];
       if (!video) return;
 
-      // Delete from Cloudinary and Firebase
-      const success = await this.firebaseService.universalDeleteVideo(video.id);
-      
-      if (success) {
-        await this.toast('Video deleted from all platforms!', 'success');
-      } else {
-        throw new Error('Universal deletion failed');
-      }
+      await withDeletingSpinner(this.loadingCtrl, async () => {
+        const success = await this.firebaseService.universalDeleteVideo(video.id);
+        if (!success) throw new Error('Universal deletion failed');
+      });
 
-      // Close the detail view if this video is currently selected
+      await this.toast('Video deleted from all platforms!', 'success');
+
       if (this.selectedVideo && this.selectedVideo.id === video.id) {
         this.closeDetailView();
       }
@@ -1422,15 +1543,13 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
     try {
       if (video.id) {
-        const success = await this.firebaseService.deleteVideoFromCloudinary(video.id);
-
-        if (success) {
-          this.closeDetailView();
-          await this.toast('Video deleted!', 'success');
-          setTimeout(() => this.attachVideosSubscription(), 1000);
-        } else {
-          throw new Error('Deletion failed');
-        }
+        await withDeletingSpinner(this.loadingCtrl, async () => {
+          const success = await this.firebaseService.deleteVideoFromCloudinary(video.id);
+          if (!success) throw new Error('Deletion failed');
+        });
+        this.closeDetailView();
+        await this.toast('Video deleted!', 'success');
+        setTimeout(() => this.attachVideosSubscription(), 1000);
       }
     } catch (err) {
       console.error('Failed to delete video:', err);
@@ -1506,14 +1625,16 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     const idsToDelete = Array.from(this.selectedVideos);
     let deletedCount = 0;
 
-    for (const id of idsToDelete) {
-      try {
-        const success = await this.firebaseService.universalDeleteVideo(id);
-        if (success) deletedCount++;
-      } catch (e) {
-        console.error('Error deleting a video:', e);
+    await withDeletingSpinner(this.loadingCtrl, async () => {
+      for (const id of idsToDelete) {
+        try {
+          const success = await this.firebaseService.universalDeleteVideo(id);
+          if (success) deletedCount++;
+        } catch (e) {
+          console.error('Error deleting a video:', e);
+        }
       }
-    }
+    });
 
     this.selectedVideos.clear();
     this.isSelectionMode = false;

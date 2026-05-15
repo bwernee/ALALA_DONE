@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { IonicModule } from '@ionic/angular';
 import { ProgressPageRoutingModule } from './progress-routing.module';
 import { SharedModule } from '../../shared/shared.module';
+import { LongPressDirective } from '../../shared/directives/long-press.directive';
 import { ProgressPage } from './progress.page';
 
 @NgModule({
@@ -12,6 +13,7 @@ import { ProgressPage } from './progress.page';
     FormsModule,
     IonicModule,
     SharedModule,
+    LongPressDirective,
     ProgressPageRoutingModule
   ],
   declarations: [ProgressPage]

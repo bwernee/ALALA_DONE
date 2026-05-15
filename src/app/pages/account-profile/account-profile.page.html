@@ -24,10 +24,17 @@
     <div class="cute-card caregiver-section">
       <div class="card-header">
         <div class="header-content">
-          <div class="header-icon" [class.header-icon--has-photo]="!!photoUrl">
+          <button
+            type="button"
+            class="header-icon header-icon--tap"
+            [class.header-icon--has-photo]="!!photoUrl"
+            [disabled]="isSaving || accountPhotoBusy || isAccountPhotoPreviewOpen"
+            (click)="onAccountHeaderPhotoTap($event)"
+            aria-label="Change profile photo"
+          >
             <img *ngIf="photoUrl" [src]="photoUrl" alt="" class="header-avatar-img" />
             <ion-icon *ngIf="!photoUrl" name="shield-checkmark-outline"></ion-icon>
-          </div>
+          </button>
           <div class="header-text">
             <h2>{{ caregiverCardHeading }}</h2>
             <p *ngIf="!isEditing">{{ caregiverCardSubheading }}</p>
@@ -173,5 +180,29 @@
       </div>
     </div>
   </div>
+
+  <ion-modal
+    [isOpen]="isAccountPhotoPreviewOpen"
+    cssClass="image-confirm-modal"
+    [backdropDismiss]="true"
+    (didDismiss)="cancelAccountPhotoPreview()"
+  >
+    <ng-template>
+      <div class="image-confirm-sheet">
+        <ion-card class="image-confirm-card">
+          <div class="image-confirm-preview" *ngIf="pendingAccountPhotoPrepared">
+            <img [src]="pendingAccountPhotoPrepared" alt="Selected photo preview" />
+          </div>
+
+          <div class="image-confirm-text">Use this photo for your profile?</div>
+
+          <div class="image-confirm-actions">
+            <ion-button fill="outline" class="btn-cancel" (click)="cancelAccountPhotoPreview()">Cancel</ion-button>
+            <ion-button class="btn-confirm" (click)="confirmAccountPhotoPreview()">Confirm</ion-button>
+          </div>
+        </ion-card>
+      </div>
+    </ng-template>
+  </ion-modal>
 </ion-content>
 

@@ -20,6 +20,8 @@ import {
   parseManualPatientBirthday,
   patientBirthdayForSave
 } from '../../utils/patient-birthday.utils';
+import { reclaimLocalStorageQuota, safeSetLocalStorageItem } from '../../utils/safe-local-storage.util';
+import { withDeletingSpinner } from '../../utils/delete-loading.util';
 
 interface Patient {
   id: string;
@@ -61,6 +63,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   newPatientBirthdayPopoverEvent: Event | undefined;
   newPatientSex = '';
   isSavingPatient = false;
+  /** Patient row tap in progress (shows inline spinner on that card). */
+  openingPatientId: string | null = null;
+  /** True while a patient delete is running (blocks other row actions). */
+  isDeletingPatient = false;
 
   readonly newPatientMaxBirth = new Date().toISOString();
   readonly newPatientMinBirth = PATIENT_MIN_BIRTH_YMD;
@@ -111,6 +117,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   private caregiverDisplayNameCache: Record<string, string> = {};
   /** Profile photos for notification rows (uids without denormalized URLs on the doc). */
   private notificationUserPhotoCache: Record<string, string> = {};
+  /** Patient avatar cache key `caregiverId::patientId` when docs omit `patientPhotoUrl`. */
+  private notificationPatientPhotoCache: Record<string, string> = {};
+  /** Inline busy for accept/decline on a notification row (`ti:` / `pfa:` key). */
+  notificationActionBusy: { baseKey: string; op: 'accept' | 'decline' | 'approve' | 'reject' } | null = null;
 
   constructor(
     private router: Router,
@@ -124,10 +134,12 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   ) {}
 
   async ngOnInit() {
+    reclaimLocalStorageQuota();
     await this.firebaseService.waitForAuthInit();
     await this.initAccountRoleAndInvites();
     this.accountProfileListener = () => {
       this.notificationUserPhotoCache = {};
+      this.notificationPatientPhotoCache = {};
       void this.initAccountRoleAndInvites();
     };
     window.addEventListener('user-profile-updated', this.accountProfileListener);
@@ -138,6 +150,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
 
   /** Refresh header name/photo after editing account profile (Firestore + cache). */
   async ionViewWillEnter(): Promise<void> {
+    reclaimLocalStorageQuota();
     await this.initAccountRoleAndInvites();
     if (!this.isPatientAccount) {
       void this.refreshPendingInvites();
@@ -385,28 +398,23 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
       tone: 'danger'
     });
     if (!ok) return;
-    const loading = await this.loadingCtrl.create({ message: 'Removing…' });
-    await loading.present();
     let okCount = 0;
     let failCount = 0;
     const keys = [...this.selectedNotificationKeys];
-    for (const k of keys) {
-      try {
-        if (k.startsWith('ti:')) {
-          await this.firebaseService.deleteTrustedPatientInviteIfPermitted(k.slice(3));
-        } else if (k.startsWith('pfa:')) {
-          await this.firebaseService.deletePatientFamilyAccessRequestIfPermitted(k.slice(4));
+    await withDeletingSpinner(this.loadingCtrl, async () => {
+      for (const k of keys) {
+        try {
+          if (k.startsWith('ti:')) {
+            await this.firebaseService.deleteTrustedPatientInviteIfPermitted(k.slice(3));
+          } else if (k.startsWith('pfa:')) {
+            await this.firebaseService.deletePatientFamilyAccessRequestIfPermitted(k.slice(4));
+          }
+          okCount++;
+        } catch {
+          failCount++;
         }
-        okCount++;
-      } catch {
-        failCount++;
       }
-    }
-    try {
-      await loading.dismiss();
-    } catch {
-      /* ignore */
-    }
+    }, 'Removing…');
     this.selectedNotificationKeys.clear();
     this.notificationSelectMode = false;
     await this.refreshPendingInvites();
@@ -514,6 +522,71 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     return id ? (this.notificationUserPhotoCache[id] || '').trim() : '';
   }
 
+  private patientPhotoCacheKey(caregiverId?: string, patientId?: string): string {
+    const c = (caregiverId || '').trim();
+    const p = (patientId || '').trim();
+    return c && p ? `${c}::${p}` : '';
+  }
+
+  trustedInvitePatientPhoto(inv: TrustedPatientInvite): string {
+    const fromDoc = (inv.patientPhotoUrl || '').trim();
+    if (fromDoc) return fromDoc;
+    const k = this.patientPhotoCacheKey(inv.caregiverId, inv.patientId);
+    return k ? (this.notificationPatientPhotoCache[k] || '').trim() : '';
+  }
+
+  familyAccessPatientPhoto(req: PatientFamilyAccessRequest): string {
+    const fromDoc = (req.patientPhotoUrl || '').trim();
+    if (fromDoc) return fromDoc;
+    const k = this.patientPhotoCacheKey(req.caregiverId, req.patientId);
+    return k ? (this.notificationPatientPhotoCache[k] || '').trim() : '';
+  }
+
+  notificationRowLocked(baseKey: string): boolean {
+    return this.notificationActionBusy?.baseKey === baseKey;
+  }
+
+  notificationActionSpinner(baseKey: string, op: 'accept' | 'decline' | 'approve' | 'reject'): boolean {
+    return this.notificationActionBusy?.baseKey === baseKey && this.notificationActionBusy.op === op;
+  }
+
+  private collectPatientPhotoPairsNeedingFetch(): { caregiverId: string; patientId: string }[] {
+    const seen = new Set<string>();
+    const out: { caregiverId: string; patientId: string }[] = [];
+    const want = (cg?: string, pid?: string, denormUrl?: string) => {
+      const c = (cg || '').trim();
+      const p = (pid || '').trim();
+      if (!c || !p || (denormUrl || '').trim()) return;
+      const k = `${c}::${p}`;
+      if (k in this.notificationPatientPhotoCache || seen.has(k)) return;
+      seen.add(k);
+      out.push({ caregiverId: c, patientId: p });
+    };
+    for (const inv of this.pendingTrustedInvites) want(inv.caregiverId, inv.patientId, inv.patientPhotoUrl);
+    for (const inv of this.trustedInviteHistoryRows) want(inv.caregiverId, inv.patientId, inv.patientPhotoUrl);
+    for (const req of this.pendingFamilyAccessRequests) want(req.caregiverId, req.patientId, req.patientPhotoUrl);
+    for (const req of this.myFamilyAccessRequests) want(req.caregiverId, req.patientId, req.patientPhotoUrl);
+    for (const req of this.notificationHistoryRows) want(req.caregiverId, req.patientId, req.patientPhotoUrl);
+    for (const req of this.myJoinCodeRequestHistoryRows) want(req.caregiverId, req.patientId, req.patientPhotoUrl);
+    return out;
+  }
+
+  private async hydrateNotificationPatientPhotos(): Promise<void> {
+    const pairs = this.collectPatientPhotoPairsNeedingFetch();
+    if (!pairs.length) return;
+    await Promise.all(
+      pairs.map(async ({ caregiverId, patientId }) => {
+        const k = `${caregiverId}::${patientId}`;
+        try {
+          const url = await this.firebaseService.getPatientProfilePhotoForCaregiverPatient(caregiverId, patientId);
+          this.notificationPatientPhotoCache[k] = (url || '').trim();
+        } catch {
+          this.notificationPatientPhotoCache[k] = '';
+        }
+      })
+    );
+  }
+
   private collectNotificationPhotoUserIdsNeedingFetch(): string[] {
     const need = new Set<string>();
     const want = (uid?: string, denormUrl?: string) => {
@@ -546,18 +619,20 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
 
   private async hydrateNotificationUserPhotos(): Promise<void> {
     const ids = this.collectNotificationPhotoUserIdsNeedingFetch();
-    if (!ids.length) return;
-    await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const p = await this.firebaseService.getUserProfile(id);
-          const ph = (p?.photo || '').trim();
-          this.notificationUserPhotoCache[id] = ph;
-        } catch {
-          this.notificationUserPhotoCache[id] = '';
-        }
-      })
-    );
+    if (ids.length) {
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const p = await this.firebaseService.getUserProfile(id);
+            const ph = (p?.photo || '').trim();
+            this.notificationUserPhotoCache[id] = ph;
+          } catch {
+            this.notificationUserPhotoCache[id] = '';
+          }
+        })
+      );
+    }
+    await this.hydrateNotificationPatientPhotos();
     this.cdr.markForCheck();
   }
 
@@ -634,8 +709,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async approveFamilyAccessRequest(req: PatientFamilyAccessRequest): Promise<void> {
-    const loading = await this.loadingCtrl.create({ message: 'Approving…' });
-    await loading.present();
+    const baseKey = this.notificationKeyFamilyAccess(req);
+    if (this.notificationActionBusy) return;
+    this.notificationActionBusy = { baseKey, op: 'approve' };
+    this.cdr.markForCheck();
     try {
       await this.firebaseService.approvePatientFamilyAccessRequest(req.id);
       await this.appToast.show('Access granted', { color: 'success' });
@@ -643,7 +720,8 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t approve');
     } finally {
-      await loading.dismiss();
+      this.notificationActionBusy = null;
+      this.cdr.markForCheck();
     }
   }
 
@@ -656,8 +734,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
       tone: 'danger'
     });
     if (!ok) return;
-    const loading = await this.loadingCtrl.create({ message: 'Updating…' });
-    await loading.present();
+    const baseKey = this.notificationKeyFamilyAccess(req);
+    if (this.notificationActionBusy) return;
+    this.notificationActionBusy = { baseKey, op: 'reject' };
+    this.cdr.markForCheck();
     try {
       await this.firebaseService.rejectPatientFamilyAccessRequest(req.id);
       await this.appToast.show('Request declined', { color: 'medium' });
@@ -665,7 +745,8 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t update');
     } finally {
-      await loading.dismiss();
+      this.notificationActionBusy = null;
+      this.cdr.markForCheck();
     }
   }
 
@@ -683,13 +764,40 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     const uid = localStorage.getItem('userId') || '';
     const owner =
       (patient.ownerCaregiverId && patient.ownerCaregiverId.trim()) || uid;
-    localStorage.setItem('selectedPatientId', patient.id);
-    localStorage.setItem(PATIENT_OWNER_CAREGIVER_LS_KEY, owner);
+    const id = (patient.id || '').trim();
+    if (!id) {
+      throw new Error('Invalid patient id');
+    }
+
+    if (!safeSetLocalStorageItem('selectedPatientId', id)) {
+      throw new Error(
+        'Device storage is full. Clear site data for this app in your browser settings, then try again.'
+      );
+    }
+    safeSetLocalStorageItem(PATIENT_OWNER_CAREGIVER_LS_KEY, owner);
+
+    const photo = (patient.photo || '').trim();
+    const safePhoto =
+      photo.startsWith('data:') || photo.startsWith('blob:') || photo.length > 2048 ? '' : photo;
+    safeSetLocalStorageItem(
+      'patientDetails',
+      JSON.stringify({
+        id,
+        name: patient.name || '',
+        nickname: patient.nickname || '',
+        photo: safePhoto,
+        gender: patient.gender || '',
+        age: patient.age ?? null,
+        dateOfBirth: patient.dateOfBirth || ''
+      })
+    );
   }
 
   async acceptPendingInvite(inv: TrustedPatientInvite): Promise<void> {
-    const loading = await this.loadingCtrl.create({ message: 'Accepting…' });
-    await loading.present();
+    const baseKey = this.notificationKeyTrustedInvite(inv);
+    if (this.notificationActionBusy) return;
+    this.notificationActionBusy = { baseKey, op: 'accept' };
+    this.cdr.markForCheck();
     try {
       await this.firebaseService.acceptTrustedPatientInvite(inv.id);
       await this.refreshPendingInvites();
@@ -698,7 +806,8 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t accept');
     } finally {
-      await loading.dismiss();
+      this.notificationActionBusy = null;
+      this.cdr.markForCheck();
     }
   }
 
@@ -711,8 +820,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
       tone: 'danger'
     });
     if (!ok) return;
-    const loading = await this.loadingCtrl.create({ message: 'Updating…' });
-    await loading.present();
+    const baseKey = this.notificationKeyTrustedInvite(inv);
+    if (this.notificationActionBusy) return;
+    this.notificationActionBusy = { baseKey, op: 'decline' };
+    this.cdr.markForCheck();
     try {
       await this.firebaseService.declineTrustedPatientInvite(inv.id);
       await this.refreshPendingInvites();
@@ -720,7 +831,8 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t update');
     } finally {
-      await loading.dismiss();
+      this.notificationActionBusy = null;
+      this.cdr.markForCheck();
     }
   }
 
@@ -839,7 +951,9 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
 
   private setPatients(patients: Patient[]) {
     this.patients = patients || [];
-    this.displayPatients = this.patients.filter(p => !!(p.name || '').toString().trim());
+    this.displayPatients = this.patients.filter(
+      (p) => !!(p.name || '').toString().trim() || !!(p.nickname || '').toString().trim()
+    );
   }
 
   get filteredPatients(): Patient[] {
@@ -901,11 +1015,6 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
 
   getPatientPhoto(patient: Patient): string {
     return (patient.photo || '').trim();
-  }
-
-  onPatientAvatarClick(patient: Patient, ev: Event): void {
-    ev.stopPropagation();
-    this.selectPatient(patient);
   }
 
   /** True when this patient lives under another caregiver’s account (shared access / grantee view). */
@@ -1087,14 +1196,6 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     this.isSavingPatient = true;
 
     try {
-      const ok = await this.confirmService.confirm({
-        title: 'Add patient?',
-        message: 'Add this patient to your list?',
-        confirmText: 'Add',
-        cancelText: 'Cancel'
-      });
-      if (!ok) return;
-
       const patientId = await this.firebaseService.addPatient({
         firstName,
         lastName,
@@ -1103,45 +1204,55 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
         nickname
       });
 
-      localStorage.setItem('selectedPatientId', patientId);
+      if (!safeSetLocalStorageItem('selectedPatientId', patientId)) {
+        throw new Error(
+          'Device storage is full. Clear site data for this app in your browser settings, then try again.'
+        );
+      }
       const uid = localStorage.getItem('userId') || '';
-      if (uid) localStorage.setItem(PATIENT_OWNER_CAREGIVER_LS_KEY, uid);
-      await this.confirmService.notify('Patient added successfully.', 'Saved', {
-        afterDismiss: () => this.resetAddPatientForm()
-      });
+      if (uid) safeSetLocalStorageItem(PATIENT_OWNER_CAREGIVER_LS_KEY, uid);
 
-      // Force reload patients list to ensure it appears on mobile
+      this.resetAddPatientForm();
+      await this.confirmService.notify('Saved successfully', 'Saved');
       await this.loadPatients();
     } catch (error: any) {
       console.error('Error adding patient:', error);
       await this.confirmService.notify(
         error?.message || 'Failed to add patient. Please try again.',
-        'Couldn’t save',
-        {
-          afterDismiss: () => this.clearAddPatientFormFieldsKeepOpen()
-        }
+        'Couldn’t save'
       );
+      this.clearAddPatientFormFieldsKeepOpen();
     } finally {
       this.isSavingPatient = false;
     }
   }
 
-  selectPatient(patient: Patient) {
-    if (!patient || !patient.id) {
-      console.error('Invalid patient selected');
+  async selectPatient(patient: Patient): Promise<void> {
+    const patientId = (patient?.id || '').trim();
+    if (!patientId) {
+      await this.confirmService.notify('This patient could not be opened.', 'Error');
       return;
     }
+    if (this.openingPatientId || this.isDeletingPatient) return;
 
-    this.applyPatientScope(patient);
-    console.log('Selected patient:', patient.id, patient.name);
-    
-    // Navigate to home page
-    this.router.navigate(['/home']).then(() => {
-      console.log('Navigated to home page');
-    }).catch((error) => {
-      console.error('Navigation error:', error);
-      void this.confirmService.notify('Failed to navigate to home', 'Could not navigate');
-    });
+    this.openingPatientId = patientId;
+    this.cdr.markForCheck();
+
+    try {
+      this.applyPatientScope(patient);
+      try {
+        window.dispatchEvent(new CustomEvent('user-profile-updated'));
+      } catch {
+        /* ignore */
+      }
+      await this.router.navigate(['/home']);
+    } catch (error) {
+      console.error('selectPatient navigation error:', error);
+      await this.confirmService.notify('Could not open this patient. Please try again.', 'Error');
+    } finally {
+      this.openingPatientId = null;
+      this.cdr.markForCheck();
+    }
   }
 
   async confirmAndRemoveTrustedAccess(patient: Patient): Promise<void> {
@@ -1164,21 +1275,19 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     });
     if (!ok) return;
 
-    const loading = await this.loadingCtrl.create({ message: 'Removing…' });
-    await loading.present();
     try {
-      await this.firebaseService.revokeMyPatientAccessGrant(owner, patient.id);
-      const selected = localStorage.getItem('selectedPatientId');
-      if (selected === patient.id) {
-        localStorage.removeItem('selectedPatientId');
-        localStorage.removeItem(PATIENT_OWNER_CAREGIVER_LS_KEY);
-      }
+      await withDeletingSpinner(this.loadingCtrl, async () => {
+        await this.firebaseService.revokeMyPatientAccessGrant(owner, patient.id);
+        const selected = localStorage.getItem('selectedPatientId');
+        if (selected === patient.id) {
+          localStorage.removeItem('selectedPatientId');
+          localStorage.removeItem(PATIENT_OWNER_CAREGIVER_LS_KEY);
+        }
+        await this.loadPatients();
+      });
       await this.appToast.show('Access removed', { color: 'medium' });
-      await this.loadPatients();
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Could not remove access.', 'Error');
-    } finally {
-      await loading.dismiss();
     }
   }
 
@@ -1201,12 +1310,31 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     });
     if (!ok) return;
 
+    this.isDeletingPatient = true;
+    this.cdr.markForCheck();
+
     try {
-      await this.firebaseService.deletePatient(patient.id);
-      await this.confirmService.notify('Patient deleted successfully.', 'Deleted');
-      await this.loadPatients();
+      await withDeletingSpinner(this.loadingCtrl, async () => {
+        await this.firebaseService.deletePatient(patient.id);
+        const selected = localStorage.getItem('selectedPatientId');
+        if (selected === patient.id) {
+          localStorage.removeItem('selectedPatientId');
+          localStorage.removeItem(PATIENT_OWNER_CAREGIVER_LS_KEY);
+          localStorage.removeItem('patientDetails');
+          try {
+            window.dispatchEvent(new CustomEvent('user-profile-updated'));
+          } catch {
+            /* ignore */
+          }
+        }
+        await this.loadPatients();
+      });
+      await this.appToast.show('Patient deleted', { color: 'success', duration: 2200 });
     } catch (error: any) {
       await this.confirmService.notify(error?.message || 'Failed to delete patient.', 'Couldn’t delete');
+    } finally {
+      this.isDeletingPatient = false;
+      this.cdr.markForCheck();
     }
   }
 

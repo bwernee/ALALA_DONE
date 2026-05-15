@@ -23,7 +23,23 @@
           <span class="category-icon">{{ category.icon }}</span>
           <h3>{{ category.name }}</h3>
         </div>
-        <div class="category-stats" *ngIf="!isRecordStatCategory(category)">
+
+        <div class="category-stats category-stats--flip" *ngIf="category.name === 'Memory Flip'">
+          <div class="stat-row">
+            <span>Matched Pairs:</span>
+            <span class="stat-value">{{ category.matchedPairsTotal ?? 0 }}</span>
+          </div>
+          <div class="stat-row">
+            <span>Wrong Attempts:</span>
+            <span class="stat-value">{{ category.wrongAttemptsTotal ?? 0 }}</span>
+          </div>
+          <div class="stat-row">
+            <span>Avg Time/Pair:</span>
+            <span class="stat-value">{{ formatSeconds(category.avgTime ?? 0, 1) }}</span>
+          </div>
+        </div>
+
+        <div class="category-stats" *ngIf="category.name !== 'Memory Flip' && !isRecordStatCategory(category)">
           <div class="stat-row">
             <span>Accuracy:</span>
             <span class="stat-value">{{ category.accuracy }}%</span>
@@ -37,25 +53,21 @@
             <span class="stat-value">{{ formatSeconds(category.avgTime) }}</span>
           </div>
         </div>
-        <div class="category-stats category-stats--record" *ngIf="isRecordStatCategory(category)">
+        <div class="category-stats category-stats--record" *ngIf="category.name !== 'Memory Flip' && isRecordStatCategory(category)">
           <div class="stat-row stat-row--record">
             <span>Record:</span>
             <span class="stat-value"
               >{{ category.correctResponses ?? 0 }} / {{ category.totalItems ?? 0 }}</span
             >
           </div>
-          <p class="record-hint">Correct responses / items</p>
+          <p class="record-hint">Correct answers / items studied</p>
           <div class="stat-row">
             <span>Avg Time:</span>
             <span class="stat-value">{{ formatSeconds(category.avgTime) }}</span>
           </div>
-        </div>
-        <div class="progress-bar" *ngIf="!isRecordStatCategory(category)">
-          <div class="progress-fill" [style.width.%]="category.accuracy"></div>
         </div>
       </div>
     </div>
     </div>
   </div>
 </ion-content>
-
