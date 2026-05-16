@@ -1,5 +1,5 @@
 <ion-content
-  class="lavender-content game-home-screen ntm-screen"
+  class="lavender-content game-home-screen ntm-screen game-quiz-screen"
   [class.ntm-screen--complete]="showGameComplete"
   [fullscreen]="true"
   [scrollY]="false">
@@ -13,9 +13,8 @@
         </ion-buttons>
       </div>
       <div gh-center>
-        <div class="app-header__body">
-          <h1 class="app-header__title">Name That Memory</h1>
-          <p class="app-header__subtitle">Which name feels right?</p>
+        <div class="app-header__body app-header__body--title-only">
+          <h1 class="app-header__title app-header__title--game">Name That Memory</h1>
         </div>
       </div>
     </app-global-header>
@@ -50,21 +49,17 @@
     </div>
 
     <div *ngIf="gameCards.length > 0 && !showIntro" class="game-container">
-      <div class="focus-banner" aria-hidden="true">
-        Tap the correct name
-      </div>
-
       <div class="question-card-wrapper" *ngIf="currentCard">
-        <div class="question-card">
-          <div class="image-container">
-            <div class="image-frame">
-              <img [src]="imgSrc(currentCard)" [alt]="currentCard.label || 'Memory image'" />
-            </div>
+        <div class="quiz-media-stack">
+          <div
+            class="image-frame"
+            (click)="openFullscreenImage()"
+            role="button"
+            tabindex="0"
+            aria-label="View full screen image">
+            <img [src]="imgSrc(currentCard)" [alt]="currentCard.label || 'Memory image'" />
           </div>
-
-          <div class="question-text">
-            <h2 class="prompt-text">Who is this?</h2>
-          </div>
+          <p class="quiz-prompt">Who is this?</p>
         </div>
       </div>
 
@@ -77,7 +72,6 @@
             (click)="selectAnswer(name)"
             [attr.aria-label]="'Answer: ' + name">
             <span class="option-text">{{ name }}</span>
-            <ion-icon class="option-caret" aria-hidden="true"></ion-icon>
           </button>
 
           <button
@@ -95,6 +89,17 @@
     </div>
   </div>
 </ion-content>
+
+<div class="media-reels-viewer media-reels-viewer--simple" *ngIf="fullscreenImageOpen">
+  <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
+    <button type="button" class="media-reels-viewer__back-btn" (click)="closeFullscreenImage()" aria-label="Back">
+      <ion-icon name="arrow-back-outline"></ion-icon>
+    </button>
+  </header>
+  <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
+    <img class="media-reels-viewer__img" [src]="imgSrc(currentCard)" [alt]="currentCard?.label || 'Memory'" />
+  </div>
+</div>
 
 <div *ngIf="showResult" class="result-overlay" role="dialog" aria-modal="true">
   <div class="result-modal result-modal--light">

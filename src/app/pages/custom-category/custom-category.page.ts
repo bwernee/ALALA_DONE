@@ -1,7 +1,7 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, ChangeDetectorRef, NgZone } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ActionSheetController, LoadingController } from '@ionic/angular';
-import { withDeletingSpinner } from '../../utils/delete-loading.util';
+import { withDeletingSpinner, withSavingSpinner } from '../../utils/delete-loading.util';
 import { Location } from '@angular/common';
 import { FirebaseService } from '../../services/firebase.service';
 import { ConfirmService } from '../../services/confirm.service';
@@ -10,6 +10,11 @@ import {
   resolveFlashcardAudioUrl,
   revokeFlashcardAudioBlobUrl,
 } from '../../utils/flashcard-audio.util';
+import {
+  readPatientCategoriesFromStorage,
+  removeCategoryCardsFromStorage,
+  writePatientCategoriesToStorage,
+} from '../../utils/patient-categories.util';
 
 type UUID = string;
 
@@ -167,12 +172,7 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
 
   
   private getAllCategories(): UserCategory[] {
-    try {
-      const user = this.firebaseService.getCurrentUser();
-      const userSpecificKey = user ? `${CATEGORIES_KEY}_${user.uid}` : CATEGORIES_KEY;
-      const raw = localStorage.getItem(userSpecificKey);
-      return raw ? (JSON.parse(raw) as UserCategory[]) : [];
-    } catch { return []; }
+    return readPatientCategoriesFromStorage() as UserCategory[];
   }
   private findCategoryById(id: string): UserCategory | undefined {
     return this.getAllCategories().find(c => c.id === id);
@@ -273,9 +273,9 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
     if (this.isPatientMode) return;
 
     const ok = await this.confirmService.confirm({
-      title: 'Remove category?',
-      message: `Remove “${this.title}”? The category goes away; your media stays in your library.`,
-      confirmText: 'Remove',
+      title: 'Delete category?',
+      message: `Delete “${this.title}”? All cards in this category will be removed everywhere.`,
+      confirmText: 'Delete',
       cancelText: 'Cancel',
       tone: 'danger'
     });
@@ -283,22 +283,30 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
 
     try {
       await withDeletingSpinner(this.loadingCtrl, async () => {
+        await this.firebaseService.deleteCustomCategory(this.id);
+        await this.firebaseService.deleteCustomCategoryFlashcards(this.id);
+
         const list = this.getAllCategories().filter(c => c.id !== this.id);
-        const user = this.firebaseService.getCurrentUser();
-        const userSpecificKey = user ? `${CATEGORIES_KEY}_${user.uid}` : CATEGORIES_KEY;
-        localStorage.setItem(userSpecificKey, JSON.stringify(list));
+        writePatientCategoriesToStorage(list);
+        removeCategoryCardsFromStorage(this.id);
+        localStorage.removeItem(this.cardsKey());
+
         window.dispatchEvent(new CustomEvent('categories-updated', { detail: list }));
       });
-      this.presentToast('Category removed', 'success');
-      this.router.navigate(['/home']);
+      this.presentToast('Category deleted', 'success');
+      this.router.navigate(['/memory-categories'], { replaceUrl: true });
     } catch (err) {
       console.error('onDeleteCategory failed:', err);
-      await this.confirmService.notify('Could not remove this category. Please try again.', 'Couldn’t delete');
+      await this.confirmService.notify('Could not delete this category. Please try again.', 'Couldn’t delete');
     }
   }
 
   async deleteCurrentCard() {
     if (!this.currentCard) return;
+
+    this.closeImageModal();
+    this.closeCardMenu();
+    this.showEditModal = false;
 
     const ok = await this.confirmService.confirm({
       title: 'Delete memory?',
@@ -379,7 +387,7 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
   }
 
   goBack() {
-    this.router.navigate(['/memory-categories']);
+    this.location.back();
   }
 
   
@@ -632,44 +640,55 @@ export class CustomCategoryPage implements OnInit, OnDestroy {
   }
 
   async saveCardEdit() {
-    if (!this.currentCard) return;
+    if (!this.currentCard?.id) return;
+
+    const label = (this.editCardLabel || '').trim();
+    if (!label) {
+      await this.confirmService.notify('Please enter a name before saving.', 'Name required');
+      return;
+    }
+
+    const ok = await this.confirmService.confirm({
+      title: 'Save changes?',
+      message: `Update “${label}”?`,
+      confirmText: 'Save',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
 
     try {
-      // Update in Firebase
-      await this.firebaseService.updateStructuredFlashcard(
-        this.currentCard.id,
-        'custom-category',
-        {
-          label: this.editCardLabel,
-          src: this.editCardImage
+      await withSavingSpinner(this.loadingCtrl, async () => {
+        await this.firebaseService.updateStructuredFlashcard(
+          this.currentCard!.id,
+          'custom-category',
+          {
+            label,
+            src: this.editCardImage,
+          }
+        );
+
+        const raw = this.getRawCards();
+        const cardIndex = raw.findIndex(c => c.id === this.currentCard!.id);
+        if (cardIndex >= 0) {
+          raw[cardIndex].label = label;
+          raw[cardIndex].src = this.editCardImage;
+          this.saveRawCards(raw);
         }
-      );
 
-      // Update in local storage
-      const raw = this.getRawCards();
-      const cardIndex = raw.findIndex(c => c.id === this.currentCard!.id);
-      if (cardIndex >= 0) {
-        raw[cardIndex].label = this.editCardLabel;
-        raw[cardIndex].src = this.editCardImage;
-        this.saveRawCards(raw);
-      }
+        this.currentCard!.label = label;
+        this.currentCard!.image = this.editCardImage;
 
-      // Update current card
-      this.currentCard.label = this.editCardLabel;
-      this.currentCard.image = this.editCardImage;
+        await this.loadDisplayCards();
+        this.closeEditModal();
 
-      // Reload and close
-      await this.loadDisplayCards();
-      this.closeEditModal();
-      this.presentToast('Changes saved', 'success');
-
-      // Dispatch event
-      window.dispatchEvent(new CustomEvent('flashcard-updated', {
-        detail: { cardId: this.currentCard.id, category: this.id }
-      }));
+        window.dispatchEvent(new CustomEvent('flashcard-updated', {
+          detail: { cardId: this.currentCard!.id, category: this.id },
+        }));
+      });
+      await this.confirmService.notify('Memory was updated.', 'Saved');
     } catch (err) {
       console.error('Failed to save edit:', err);
-      this.presentToast('Failed to save changes', 'danger');
+      await this.confirmService.notify('Could not save changes. Please try again.', 'Couldn’t save');
     }
   }
 }

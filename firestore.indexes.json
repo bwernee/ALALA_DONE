@@ -12,6 +12,14 @@
       "collectionGroup": "trustedPatientInvites",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "caregiverId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "trustedPatientInvites",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "inviteeUserId", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]

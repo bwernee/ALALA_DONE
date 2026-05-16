@@ -66,23 +66,26 @@
       <div
         class="action-card custom-action"
         *ngFor="let c of userCategories"
-        [routerLink]="['/category', c.id]"
-        [state]="{ categoryName: c.name }">
+        [class.menu-open]="openCategoryMenuId === c.id"
+        (click)="openCustomCategory(c, $event)">
         <div class="card-glow"></div>
         
-        <div class="card-actions" *ngIf="!isPatientMode">
+        <div class="category-card-menu-anchor" *ngIf="!isPatientMode">
           <button
-            class="action-btn edit-btn"
-            (click)="onEditCategory(c, $event)"
-            title="Edit category">
-            <ion-icon name="create-outline"></ion-icon>
+            type="button"
+            class="category-card-menu-btn"
+            (click)="toggleCategoryMenu(c, $event)"
+            aria-label="Category options">
+            <ion-icon name="ellipsis-vertical"></ion-icon>
           </button>
-          <button
-            class="action-btn delete-btn"
-            (click)="onRemoveCategory(c, $event)"
-            title="Delete category">
-            <ion-icon name="trash-outline"></ion-icon>
-          </button>
+          <div class="category-card-menu" *ngIf="openCategoryMenuId === c.id" (click)="$event.stopPropagation()">
+            <button type="button" class="category-card-menu__item" (click)="onEditCategory(c, $event)">
+              Edit Category
+            </button>
+            <button type="button" class="category-card-menu__item category-card-menu__item--danger" (click)="onRemoveCategory(c, $event)">
+              Delete Category
+            </button>
+          </div>
         </div>
 
         <div class="action-icon">
@@ -146,3 +149,29 @@
     </div>
   </div>
 
+  <!-- Edit Category Modal -->
+  <div *ngIf="showEditCategoryModal" class="modal-overlay" (click)="closeEditCategoryModal()">
+    <div class="modal-content" (click)="$event.stopPropagation()">
+      <button class="modal-close" type="button" aria-label="Close" (click)="closeEditCategoryModal()">
+        <ion-icon name="close-outline"></ion-icon>
+      </button>
+      <div class="modal-header">
+        <h1>Edit Category</h1>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>CATEGORY NAME</label>
+          <div class="input-wrapper">
+            <ion-icon name="folder-outline"></ion-icon>
+            <input [(ngModel)]="editCategoryName" placeholder="Category name" type="text" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-buttons">
+        <button class="save-button" (click)="saveEditedCategory()">SAVE</button>
+        <button class="back-button" (click)="closeEditCategoryModal()">CANCEL</button>
+      </div>
+    </div>
+  </div>
+
+</ion-content>

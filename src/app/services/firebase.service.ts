@@ -23,6 +23,11 @@ import { calculateAge, formatFullName, readPatientDetailsDisplayNameFromLocalSto
 import { emptyCategoryStatsRows, stripAccuracyFromRecordRows } from '../utils/game-category-stats';
 import { buildStatsPayloadForFirebase } from '../utils/sync-user-progress-stats';
 import { resolveAuthEmailOrPhone } from '../utils/auth-email.utils';
+import {
+  getPatientCategoriesStorageKey,
+  type StoredPatientCategory,
+  writePatientCategoriesToStorage,
+} from '../utils/patient-categories.util';
 
 /** Firestore UID of the caregiver who owns the selected patient's data (trusted family uses another user's patient tree). */
 export const PATIENT_OWNER_CAREGIVER_LS_KEY = 'patientOwnerCaregiverId';
@@ -1169,6 +1174,41 @@ export class FirebaseService {
     await deleteDoc(doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'customCategories', categoryId));
   }
 
+  /** Delete all flashcards in the custom-category bucket for one category id. */
+  async deleteCustomCategoryFlashcards(categoryId: string): Promise<void> {
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId();
+    if (!cgId || !pid) throw new Error('User not authenticated');
+
+    const cardsRef = collection(
+      this.firestore,
+      'caregiver',
+      cgId,
+      'patients',
+      pid,
+      'userFlashcards',
+      'custom-category',
+      'cards'
+    );
+    const cardsSnapshot = await getDocs(cardsRef);
+    const batch = writeBatch(this.firestore);
+    let count = 0;
+    cardsSnapshot.forEach((cardDoc) => {
+      if (cardDoc.data()['categoryId'] === categoryId) {
+        batch.delete(cardDoc.ref);
+        count++;
+      }
+    });
+    if (count > 0) {
+      await batch.commit();
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('category-deleted', { detail: { categoryId } }));
+    } catch {
+      /* ignore */
+    }
+  }
+
   async getCustomCategories(): Promise<Array<{ id: string; name: string; description?: string; emoji?: string; createdAt: number }>> {
     const cgId = this.getPatientDataCaregiverId();
     const pid = this.getPatientId();
@@ -1194,6 +1234,36 @@ export class FirebaseService {
       console.warn('getCustomCategories error:', e);
       return [];
     }
+  }
+
+  /** Load categories from Firestore for the active patient and refresh local cache. */
+  async refreshCustomCategoriesCache(patientId?: string): Promise<StoredPatientCategory[]> {
+    const categories = await this.getCustomCategories();
+    const pid = patientId ?? this.getPatientId();
+    if (pid && categories.length >= 0) {
+      writePatientCategoriesToStorage(categories, pid);
+    }
+    return categories;
+  }
+
+  getCustomCategoriesStorageKey(patientId?: string): string {
+    return getPatientCategoriesStorageKey(patientId ?? this.getPatientId());
+  }
+
+  sortPatientsByNewest<T extends { id?: string; createdAt?: string | number }>(patients: T[]): T[] {
+    return [...patients].sort(
+      (a, b) => this.patientCreatedAtSortKey(b) - this.patientCreatedAtSortKey(a)
+    );
+  }
+
+  private patientCreatedAtSortKey(p: { id?: string; createdAt?: string | number }): number {
+    if (p.createdAt != null && p.createdAt !== '') {
+      const t =
+        typeof p.createdAt === 'number' ? p.createdAt : Date.parse(String(p.createdAt));
+      if (!Number.isNaN(t)) return t;
+    }
+    const m = String(p.id || '').match(/patient_(\d+)_/);
+    return m ? parseInt(m[1], 10) : 0;
   }
 
   async getCustomCategoryCards(categoryId: string): Promise<Array<{ id: string; label: string; image: string; audio?: string; audioPath?: string; duration?: number; createdAt?: number }>> {
@@ -1662,6 +1732,34 @@ export class FirebaseService {
 
     
     try { window.dispatchEvent(new CustomEvent('flashcard-updated', { detail: { cardId, category, updates } })); } catch {}
+  }
+
+  /** Write (or move) a card doc at a structured bucket path, preserving the card id. */
+  async setStructuredFlashcard(
+    cardId: string,
+    category: string,
+    data: Partial<Record<string, any>>,
+    patientId?: string
+  ): Promise<void> {
+    const cgId = this.getPatientDataCaregiverId();
+    const pid = this.getPatientId(patientId);
+    if (!cgId || !pid) throw new Error('User not authenticated');
+
+    const sanitized = this.sanitizeForFirestore({
+      id: cardId,
+      createdAt: data['createdAt'] ?? Date.now(),
+      ...data,
+    });
+    await setDoc(
+      doc(this.firestore, 'caregiver', cgId, 'patients', pid, 'userFlashcards', category, 'cards', cardId),
+      sanitized,
+      { merge: true }
+    );
+    try {
+      window.dispatchEvent(new CustomEvent('flashcard-updated', { detail: { cardId, category, updates: data } }));
+    } catch {
+      /* ignore */
+    }
   }
 
   
@@ -3801,6 +3899,27 @@ export class FirebaseService {
     return done.slice(0, limitCount);
   }
 
+  /** Accepted or declined email/phone invitations you sent as primary caregiver (all patients). */
+  async listTrustedPatientInvitesSentHistoryByCaregiver(limitCount = 40): Promise<TrustedPatientInvite[]> {
+    const caregiverId = this.getCaregiverId();
+    if (!caregiverId) throw new Error('User not authenticated');
+    const fetchCap = Math.min(200, Math.max(80, limitCount * 4));
+    const qy = query(
+      collection(this.firestore, 'trustedPatientInvites'),
+      where('caregiverId', '==', caregiverId),
+      limit(fetchCap)
+    );
+    const snap = await getDocs(qy);
+    const rows = snap.docs.map((d) => this.mapTrustedPatientInviteDoc(d));
+    const done = rows.filter((r) => r.status === 'accepted' || r.status === 'declined');
+    done.sort((a, b) => {
+      const ta = Date.parse(String(a.updatedAt || a.createdAt || '')) || 0;
+      const tb = Date.parse(String(b.updatedAt || b.createdAt || '')) || 0;
+      return tb - ta;
+    });
+    return done.slice(0, limitCount);
+  }
+
   /** Live pending caregiver→trusted-family invitations for the signed-in invitee. */
   subscribePendingTrustedPatientInvites(onChange: (rows: TrustedPatientInvite[]) => void): Unsubscribe {
     const uid = this.getCaregiverId();
@@ -3821,6 +3940,32 @@ export class FirebaseService {
           onChange(rows);
         },
         (err) => console.warn('subscribePendingTrustedPatientInvites:', err)
+      );
+    });
+  }
+
+  /** Live pending invitations you sent as caregiver (email/phone) — all patients, status pending. */
+  subscribePendingTrustedPatientInvitesSentByCaregiver(
+    onChange: (rows: TrustedPatientInvite[]) => void
+  ): Unsubscribe {
+    const uid = this.getCaregiverId();
+    if (!uid) {
+      return () => {};
+    }
+    return runInInjectionContext(this.injector, () => {
+      const qy = query(
+        collection(this.firestore, 'trustedPatientInvites'),
+        where('caregiverId', '==', uid),
+        where('status', '==', 'pending'),
+        limit(50)
+      );
+      return onSnapshot(
+        qy,
+        (snap) => {
+          const rows = snap.docs.map((d) => this.mapTrustedPatientInviteDoc(d));
+          onChange(rows);
+        },
+        (err) => console.warn('subscribePendingTrustedPatientInvitesSentByCaregiver:', err)
       );
     });
   }
@@ -3927,21 +4072,32 @@ export class FirebaseService {
         const ph = (patientSnap.data() as Record<string, unknown>)['photo'];
         if (typeof ph === 'string' && ph.trim()) patientPhoto = ph.trim();
       }
+      if (!patientPhoto) {
+        const infoRef = doc(this.firestore, 'caregiver', caregiverId, 'patients', pid, 'patientInfo', 'details');
+        const infoSnap = await getDoc(infoRef);
+        if (infoSnap.exists()) {
+          const ph2 = (infoSnap.data() as Record<string, unknown>)['photo'];
+          if (typeof ph2 === 'string' && ph2.trim()) patientPhoto = ph2.trim();
+        }
+      }
     } catch {
       patientPhoto = undefined;
     }
 
-    await addDoc(collection(this.firestore, 'trustedPatientInvites'), {
-      caregiverId,
-      patientId: pid,
-      inviteeUserId: inviteeUid,
-      status: 'pending',
-      caregiverName: cgProfile?.name || cgProfile?.firstName || '',
-      caregiverPhotoUrl: caregiverPhoto,
-      patientName: patientLabel,
-      patientPhotoUrl: patientPhoto,
-      createdAt: new Date().toISOString()
-    });
+    await addDoc(
+      collection(this.firestore, 'trustedPatientInvites'),
+      this.sanitizeForFirestore({
+        caregiverId,
+        patientId: pid,
+        inviteeUserId: inviteeUid,
+        status: 'pending',
+        caregiverName: (cgProfile?.name || cgProfile?.firstName || '').trim(),
+        caregiverPhotoUrl: caregiverPhoto,
+        patientName: patientLabel,
+        patientPhotoUrl: patientPhoto,
+        createdAt: new Date().toISOString()
+      }) as Record<string, unknown>
+    );
   }
 
   /**
@@ -4297,20 +4453,23 @@ export class FirebaseService {
       patientPhoto = undefined;
     }
 
-    await addDoc(collection(this.firestore, 'patientFamilyAccessRequests'), {
-      caregiverId,
-      patientId,
-      requesterUserId: requester.uid,
-      requesterName,
-      requesterPhotoUrl: requesterPhoto,
-      patientName,
-      patientPhotoUrl: patientPhoto,
-      caregiverName: caregiverName || undefined,
-      caregiverPhotoUrl: caregiverPhoto,
-      status: 'pending',
-      createdAt: ts,
-      source: 'join_code'
-    });
+    await addDoc(
+      collection(this.firestore, 'patientFamilyAccessRequests'),
+      this.sanitizeForFirestore({
+        caregiverId,
+        patientId,
+        requesterUserId: requester.uid,
+        requesterName,
+        requesterPhotoUrl: requesterPhoto,
+        patientName,
+        patientPhotoUrl: patientPhoto,
+        caregiverName: caregiverName ? caregiverName : undefined,
+        caregiverPhotoUrl: caregiverPhoto,
+        status: 'pending',
+        createdAt: ts,
+        source: 'join_code'
+      }) as Record<string, unknown>
+    );
   }
 
   async listPendingPatientFamilyAccessRequestsForCaregiver(): Promise<PatientFamilyAccessRequest[]> {
@@ -4578,10 +4737,12 @@ export class FirebaseService {
 
       try {
         const fromGrants = await this.loadPatientsFromActiveAccessGrantsForUid(uid);
-        return this.mergeOwnPatientsWithCrossCaregiverGrantPatients(patients, fromGrants, cgId);
+        return this.sortPatientsByNewest(
+          this.mergeOwnPatientsWithCrossCaregiverGrantPatients(patients, fromGrants, cgId)
+        );
       } catch (e) {
         console.warn('merge grant patients into caregiver list:', e);
-        return patients;
+        return this.sortPatientsByNewest(patients);
       }
     } catch (error) {
       console.error('Error getting patients:', error);
@@ -4742,7 +4903,7 @@ export class FirebaseService {
         );
         innerUnsub = onSnapshot(qy, async () => {
           try {
-            onChange(await this.getPatientsForFamilyMember());
+            onChange(this.sortPatientsByNewest(await this.getPatientsForFamilyMember()));
           } catch (e) {
             console.warn('subscribeToPatients (family):', e);
           }
@@ -4815,7 +4976,11 @@ export class FirebaseService {
         try {
           const own = await buildOwnPatientsFromSnapshot(snapshot);
           const fromGrants = await this.loadPatientsFromActiveAccessGrantsForUid(uid);
-          onChange(this.mergeOwnPatientsWithCrossCaregiverGrantPatients(own, fromGrants, cgId));
+          onChange(
+            this.sortPatientsByNewest(
+              this.mergeOwnPatientsWithCrossCaregiverGrantPatients(own, fromGrants, cgId)
+            )
+          );
         } catch (e) {
           console.warn('subscribeToPatients (caregiver merge):', e);
         }

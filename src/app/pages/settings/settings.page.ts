@@ -5,6 +5,7 @@ import { withDeletingSpinner } from '../../utils/delete-loading.util';
 import { PasswordEntryModalComponent } from '../../shared/password-entry-modal/password-entry-modal.component';
 import {
   FirebaseService,
+  PATIENT_OWNER_CAREGIVER_LS_KEY,
   PatientAccessGrantSummary,
   TrustedPatientInvite
 } from '../../services/firebase.service';
@@ -45,6 +46,11 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
 
   
   canManageTrustedFamily = false;
+  /**
+   * Controls the patient row under Settings: owner may delete the patient account;
+   * grantee/trusted access may only remove their own access (not delete the patient).
+   */
+  settingsPatientExitAction: 'none' | 'deleteOwner' | 'removeGrantee' = 'none';
   patientsForTrustedFamily: Array<{
     id: string;
     name?: string;
@@ -79,6 +85,7 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
     await this.loadUserDataFromFirebase();
     await this.initTrustedFamilyPanel();
     this.syncPatientMode();
+    this.refreshSettingsPatientExitAction();
 
     this.patientModeChangedListener = (e: Event) => {
       this.isPatientMode = !!(e as CustomEvent<boolean>).detail;
@@ -97,6 +104,8 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
   async ionViewWillEnter() {
     this.syncPatientMode();
     await this.refreshTrustedFamilyPatientContext();
+    this.refreshSettingsPatientExitAction();
+    this.cdr.markForCheck();
   }
 
   async loadUserDataFromFirebase() {
@@ -418,6 +427,7 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
 
         // Patient caches / selection
         if (k === 'patientDetails' || k === 'selectedPatientId') keysToRemove.push(k);
+        if (k === PATIENT_OWNER_CAREGIVER_LS_KEY) keysToRemove.push(k);
         if (k.startsWith('photoMemoriesCache_') || k.startsWith('videoMemoriesCache_')) keysToRemove.push(k);
 
         // Custom categories/cards caches
@@ -443,7 +453,32 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
     await this.confirmService.notify(message);
   }
 
-  
+  private refreshSettingsPatientExitAction(): void {
+    const uid =
+      this.firebaseService.getCurrentUser()?.uid?.trim() ||
+      localStorage.getItem('userId')?.trim() ||
+      '';
+    let selected = '';
+    let ownerLs = '';
+    try {
+      selected = (localStorage.getItem('selectedPatientId') || '').trim();
+      ownerLs = (localStorage.getItem(PATIENT_OWNER_CAREGIVER_LS_KEY) || '').trim();
+    } catch {
+      selected = '';
+      ownerLs = '';
+    }
+    if (!uid || !selected) {
+      this.settingsPatientExitAction = 'none';
+      return;
+    }
+    const effectiveOwner = (ownerLs || uid).trim();
+    if (effectiveOwner !== uid) {
+      this.settingsPatientExitAction = 'removeGrantee';
+      return;
+    }
+    this.settingsPatientExitAction = this.canManageTrustedFamily ? 'deleteOwner' : 'none';
+  }
+
 
   private async initTrustedFamilyPanel() {
     try {
@@ -451,6 +486,7 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
     } catch {
       this.canManageTrustedFamily = false;
     }
+    this.refreshSettingsPatientExitAction();
     if (!this.canManageTrustedFamily) return;
     try {
       this.patientsForTrustedFamily = await this.firebaseService.getPatients();
@@ -714,17 +750,25 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async deletePatient() {
-    const selectedPatientId = localStorage.getItem('selectedPatientId');
+    this.refreshSettingsPatientExitAction();
+    const selectedPatientId = (localStorage.getItem('selectedPatientId') || '').trim();
     if (!selectedPatientId) {
       await this.confirmService.notify('Select a patient first, then try again.', 'No patient selected');
       return;
     }
+    if (this.settingsPatientExitAction !== 'deleteOwner') {
+      await this.confirmService.notify(
+        'Only the caregiver who created this patient can delete their account.',
+        'Not allowed'
+      );
+      return;
+    }
 
     const ok = await this.confirmService.confirm({
-      title: 'Delete patient?',
+      title: 'Delete patient account?',
       message:
-        'This removes the patient and their progress, memories, and settings from your account. This can’t be undone.',
-      confirmText: 'Delete',
+        'This permanently deletes the patient record, including their progress, memories, and settings. This can’t be undone.',
+      confirmText: 'Delete patient',
       cancelText: 'Cancel',
       tone: 'danger'
     });
@@ -732,8 +776,8 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
 
     const ok2 = await this.confirmService.confirm({
       title: 'Are you sure?',
-      message: 'This will permanently delete the patient record. This can’t be undone.',
-      confirmText: 'Delete',
+      message: 'All data for this patient will be permanently removed. This can’t be undone.',
+      confirmText: 'Delete patient',
       cancelText: 'Back',
       tone: 'danger'
     });
@@ -752,6 +796,63 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
         'Could not delete this patient. Please try again.';
       await this.confirmService.notify(msg, 'Couldn’t delete');
     }
+  }
+
+  async removeGrantedPatientAccess() {
+    this.refreshSettingsPatientExitAction();
+    const patientId = (localStorage.getItem('selectedPatientId') || '').trim();
+    if (!patientId) {
+      await this.confirmService.notify('Select a patient first, then try again.', 'No patient selected');
+      return;
+    }
+    if (this.settingsPatientExitAction !== 'removeGrantee') {
+      await this.confirmService.notify('You don’t have shared access to remove.', 'Not applicable');
+      return;
+    }
+
+    let ownerCaregiver = '';
+    try {
+      ownerCaregiver = (localStorage.getItem(PATIENT_OWNER_CAREGIVER_LS_KEY) || '').trim();
+    } catch {
+      ownerCaregiver = '';
+    }
+    if (!ownerCaregiver) {
+      await this.confirmService.notify('Could not determine the caregiver for this patient.', 'Error');
+      return;
+    }
+
+    const ok = await this.confirmService.confirm({
+      title: 'Remove access?',
+      message:
+        'You will lose access to this patient until their caregiver grants access again. The patient record is not deleted.',
+      confirmText: 'Remove access',
+      cancelText: 'Cancel',
+      tone: 'danger'
+    });
+    if (!ok) return;
+
+    try {
+      await withDeletingSpinner(this.loadingCtrl, async () => {
+        await this.firebaseService.revokeMyPatientAccessGrant(ownerCaregiver, patientId);
+        const selected = (localStorage.getItem('selectedPatientId') || '').trim();
+        if (selected === patientId) {
+          localStorage.removeItem('selectedPatientId');
+          localStorage.removeItem(PATIENT_OWNER_CAREGIVER_LS_KEY);
+          localStorage.removeItem('patientDetails');
+          try {
+            window.dispatchEvent(new CustomEvent('user-profile-updated'));
+          } catch {
+            /* ignore */
+          }
+        }
+      });
+      await this.confirmService.notify('Your access was removed.', 'Done');
+      this.router.navigate(['/patients-dashboard']);
+    } catch (e: any) {
+      await this.confirmService.notify(e?.message || 'Could not remove access.', 'Error');
+    }
+    this.refreshSettingsPatientExitAction();
+    this.cdr.markForCheck();
   }
 
 }

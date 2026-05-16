@@ -14,9 +14,10 @@ import { provideFirestore, getFirestore } from '@angular/fire/firestore';
 import { provideStorage, getStorage } from '@angular/fire/storage';
 import { environment } from '../environments/environment';
 
+/** Ionic `md` mode aligns Android WebView + desktop Chrome when using `ionic serve` (avoids iOS vs MD layout drift). */
 @NgModule({
   declarations: [AppComponent],
-  imports: [BrowserModule, IonicModule.forRoot({ animated: false }), AppRoutingModule],
+  imports: [BrowserModule, IonicModule.forRoot({ animated: false, mode: 'md' }), AppRoutingModule],
   providers: [
     { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
     

@@ -4,7 +4,7 @@ import { IonicModule, PopoverController } from '@ionic/angular';
 
 export type PatientDashboardMenuAction =
   | 'edit'
-  | 'delete'
+  | 'deletePatientAccount'
   | 'invite'
   | 'removeAccess'
   | 'upload'
@@ -33,12 +33,12 @@ export type PatientDashboardMenuAction =
           Remove access
         </ion-item>
         <ion-item
-          *ngIf="showDeletePatient"
+          *ngIf="showDeletePatientAccount"
           button
           detail="false"
           class="patient-dash-menu-list__pill patient-dash-menu-list__danger"
-          (click)="pick('delete')">
-          Delete
+          (click)="pick('deletePatientAccount')">
+          Delete patient account
         </ion-item>
         <ion-item button detail="false" lines="none" class="patient-dash-menu-list__pill patient-dash-menu-list__muted" (click)="pick('cancel')">Cancel</ion-item>
       </ng-container>
@@ -103,7 +103,7 @@ export class PatientDashboardMenuPopoverComponent {
   @Input() variant: 'row' | 'photo' | 'photoSimple' | 'profile' = 'row';
   @Input() hasPhoto = false;
   @Input() showInviteTrustedMember = false;
-  @Input() showDeletePatient = true;
+  @Input() showDeletePatientAccount = false;
   @Input() showRemoveTrustedAccess = false;
 
   constructor(private popoverCtrl: PopoverController) {}

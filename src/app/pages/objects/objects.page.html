@@ -24,7 +24,7 @@
 
     <div class="page-body">
     
-    <div *ngIf="!currentCard" class="empty-state empty-state--illustrated">
+    <div *ngIf="objectCards.length === 0" class="empty-state empty-state--illustrated">
       <div class="empty-state__blob" aria-hidden="true"></div>
       <div class="empty-state__card">
         <span class="empty-state__pin empty-state__pin--tr" aria-hidden="true">
@@ -74,16 +74,15 @@
         </div>
       </div>
 
-      
       <div class="area area-image">
         <div class="image-container" (click)="openImageModal()">
           <img
-            [src]="currentCard.image"
-            [alt]="currentCard.label || 'Object'" />
+            [src]="cardImgSrc(currentCard)"
+            [alt]="currentCard.label || 'Object'"
+          />
         </div>
       </div>
 
-      
       <div class="area area-controls">
         <div class="audio-shell" [class.audio-shell--no-audio]="!currentCard.audio && !currentCard.audioPath">
           <div class="audio-player" [class.audio-player--ghost]="!currentCard.audio && !currentCard.audioPath">
@@ -95,7 +94,7 @@
               type="button"
               (click)="toggleAudio(); $event.stopPropagation()"
               class="small-play-btn"
-              [disabled]="!currentCard?.audio && !currentCard?.audioPath"
+              [disabled]="!currentCard.audio && !currentCard.audioPath"
               aria-label="Play memory audio">
               <ion-icon [name]="isPlaying ? 'pause' : 'play'"></ion-icon>
             </ion-button>
@@ -124,7 +123,6 @@
         </div>
       </div>
 
-      
       <div class="area area-nav">
         <div class="nav-choices-grid">
           <button
@@ -152,28 +150,18 @@
     </div>
   </div>
 
-  <div class="detail-overlay" *ngIf="isImageModalOpen" (click)="closeImageModal()">
-    <div class="detail-card" (click)="$event.stopPropagation()">
-      <button class="close-btn" (click)="closeImageModal()">
-        <ion-icon name="close"></ion-icon>
+  <div class="media-reels-viewer media-reels-viewer--simple" *ngIf="isImageModalOpen">
+    <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
+      <button type="button" class="media-reels-viewer__back-btn" (click)="closeImageModal()" aria-label="Back">
+        <ion-icon name="arrow-back-outline"></ion-icon>
       </button>
-      
-      <h3 class="card-title">{{ currentCard?.label || 'Object' }}</h3>
-      
-      <div class="image-container-modal">
-        <img [src]="currentCard?.image" [alt]="currentCard?.label || 'Object'" class="card-image" *ngIf="currentCard?.image" />
-      </div>
-      
-      <div class="card-actions" *ngIf="!isPatientMode">
-        <button type="button" class="action-btn-modal edit-btn" (click)="openEditModal()">
-          <ion-icon name="create-outline"></ion-icon>
-          Edit
-        </button>
-        <button type="button" class="action-btn-modal delete-btn" (click)="deleteCurrentCard()">
-          <ion-icon name="trash-outline"></ion-icon>
-          Delete
-        </button>
-      </div>
+    </header>
+    <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
+      <img
+        class="media-reels-viewer__img"
+        *ngIf="cardImgSrc(currentCard)"
+        [src]="cardImgSrc(currentCard)"
+        [alt]="currentCard?.label || 'Object'" />
     </div>
   </div>
 

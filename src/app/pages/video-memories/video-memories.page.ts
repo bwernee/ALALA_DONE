@@ -29,16 +29,14 @@ import {
   ViewChildren,
   NgZone,
 } from '@angular/core';
-import { AlertController, LoadingController, Platform, ToastController } from '@ionic/angular';
-import { ModalController } from '@ionic/angular';
+import { AlertController, LoadingController, Platform } from '@ionic/angular';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseService } from '../../services/firebase.service';
 import { MediaService } from '../../services/media.service';
 import { ConfirmService } from '../../services/confirm.service';
-import { withDeletingSpinner } from '../../utils/delete-loading.util';
+import { withDeletingSpinner, withSavingSpinner } from '../../utils/delete-loading.util';
 import { Location } from '@angular/common';
-import { ConfirmModalComponent } from '../../shared/confirm-modal/confirm-modal.component';
 import { CloudinaryService } from '../../services/cloudinary.service';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -84,16 +82,11 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   // ─────────────────────────────────────────────────────────────────────────────
   
   @ViewChild('cameraInput') cameraInput!: ElementRef<HTMLInputElement>;
-  @ViewChild('galleryInput') galleryInput!: ElementRef<HTMLInputElement>;
+  @ViewChild('uploadInput') uploadInput!: ElementRef<HTMLInputElement>;
   @ViewChild('reels') reelsEl?: ElementRef<HTMLElement>;
   @ViewChildren('vidRef') vidRefs!: QueryList<ElementRef<HTMLVideoElement>>;
   @ViewChild('detailVideoRef') detailVideoRef!: ElementRef<HTMLVideoElement>;
   @ViewChildren('reelVideo') reelVideoRefs!: QueryList<ElementRef<HTMLVideoElement>>;
-  @ViewChildren('thumbVideo') thumbVideoRefs!: QueryList<ElementRef<HTMLVideoElement>>;
-
-  // 1-second muted looping preview for gallery thumbnails (only when visible).
-  private thumbPreviewObserver?: IntersectionObserver;
-  private thumbPreviewTimerByEl: WeakMap<HTMLVideoElement, number> = new WeakMap();
 
   // ─────────────────────────────────────────────────────────────────────────────
   // UI STATE
@@ -110,6 +103,18 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   /** Controls the "Add Video" popup (custom modal like Patients Dashboard). */
   showAddMenuModal = false;
+
+  /** Preview before save (required after pick/record). */
+  showVideoPreviewModal = false;
+  previewVideoUrl: string | null = null;
+
+  /** Title step after preview confirm (optional title, empty by default). */
+  showUploadTitleModal = false;
+  uploadTitleValue = '';
+  private pendingUploadFile: File | null = null;
+  private previewObjectUrl: string | null = null;
+  private pendingVideoSource: 'camera' | 'upload' | null = null;
+  uploadInProgress = false;
   
   /** Listener for patient mode changes */
   private patientModeListener?: (e: any) => void;
@@ -250,12 +255,10 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     private zone: NgZone,
     private alertCtrl: AlertController,
     private loadingCtrl: LoadingController,
-    private modalCtrl: ModalController,
     private firebaseService: FirebaseService,
     private cloudinaryService: CloudinaryService,
     private mediaService: MediaService,
     private location: Location,
-    private toastCtrl: ToastController,
     private confirmService: ConfirmService,
   ) {}
 
@@ -450,8 +453,6 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
       });
     });
 
-    this.setupThumbPreviewObserver();
-
     // Jump to the first video
     setTimeout(() => {
       const startDisplay = this.videos.length > 1 ? 1 : 0;
@@ -467,6 +468,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopAllPatientGridVideos();
+    this.clearVideoPreview();
     // Remove event listeners
     if (this.patientModeListener) {
       window.removeEventListener('patientMode-changed', this.patientModeListener);
@@ -479,101 +481,6 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.detachVideosSubscription();
     this.stopPeriodicSync();
 
-    this.teardownThumbPreviewObserver();
-  }
-
-  private setupThumbPreviewObserver(): void {
-    this.teardownThumbPreviewObserver();
-    try {
-      this.thumbPreviewObserver = new IntersectionObserver(
-        (entries) => {
-          for (const e of entries) {
-            const el = e.target as HTMLVideoElement;
-            if (e.isIntersecting) this.startThumbPreview(el);
-            else this.stopThumbPreview(el);
-          }
-        },
-        {
-          root: null,
-          threshold: 0.65,
-        }
-      );
-
-      const observeAll = () => {
-        try {
-          this.thumbVideoRefs?.forEach((r) => this.thumbPreviewObserver?.observe(r.nativeElement));
-        } catch {}
-      };
-
-      observeAll();
-      this.thumbVideoRefs?.changes?.subscribe(() => observeAll());
-    } catch {
-      // If IntersectionObserver isn't available, do nothing (poster will still show).
-      this.thumbPreviewObserver = undefined;
-    }
-  }
-
-  private teardownThumbPreviewObserver(): void {
-    try {
-      this.thumbPreviewObserver?.disconnect();
-    } catch {}
-    this.thumbPreviewObserver = undefined;
-  }
-
-  onThumbVideoLoaded(ev: Event): void {
-    // If the element is already visible, the observer will start it.
-    // If the observer isn't supported, we can still try to start a preview once.
-    const el = ev?.target as HTMLVideoElement | null;
-    if (!el) return;
-    if (!this.thumbPreviewObserver) this.startThumbPreview(el);
-  }
-
-  private startThumbPreview(el: HTMLVideoElement): void {
-    if (!el) return;
-    if (this.thumbPreviewTimerByEl.has(el)) return; // already running
-
-    try {
-      el.muted = true;
-      el.loop = false;
-      el.playsInline = true;
-      el.controls = false;
-
-      // Start a bit forward to avoid black first-frame on many videos.
-      const kick = () => {
-        try {
-          if (!Number.isFinite(el.currentTime) || el.currentTime < 0.05) el.currentTime = 0.15;
-        } catch {}
-        el.play().catch(() => {});
-      };
-
-      kick();
-
-      const timer = window.setInterval(() => {
-        try {
-          if (el.paused) el.play().catch(() => {});
-          if (el.currentTime >= 1.0) {
-            el.currentTime = 0.15;
-            el.play().catch(() => {});
-          }
-        } catch {
-          /* ignore */
-        }
-      }, 200);
-
-      this.thumbPreviewTimerByEl.set(el, timer);
-    } catch {}
-  }
-
-  private stopThumbPreview(el: HTMLVideoElement): void {
-    const t = this.thumbPreviewTimerByEl.get(el);
-    if (t) {
-      try { clearInterval(t); } catch {}
-      this.thumbPreviewTimerByEl.delete(el);
-    }
-    try {
-      el.pause();
-      el.currentTime = 0.15;
-    } catch {}
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
@@ -636,14 +543,21 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   private updateVideosSmoothly(newVideos: any[]) {
     try {
       // Map Firebase data into `VideoView` objects
-      const firebaseVideos: VideoView[] = newVideos.map((v: any) => ({
-        id: v.id,
-        path: '',
-        label: v.label || v.title || v.name,
-        createdAt: v.createdAt || v.timestamp || Date.now(),
-        src: v.downloadURL || v.videoURL || v.videoUrl || v.video || v.src || v.url,
-        poster: this.resolvePosterUrl(v)
-      }));
+      const firebaseVideos: VideoView[] = newVideos.map((v: any) => {
+        const labelRaw = v?.label ?? v?.title ?? v?.name;
+        const label =
+          labelRaw == null || labelRaw === ''
+            ? undefined
+            : String(labelRaw).trim() || undefined;
+        return {
+          id: v.id,
+          path: '',
+          label,
+          createdAt: v.createdAt || v.timestamp || Date.now(),
+          src: v.downloadURL || v.videoURL || v.videoUrl || v.video || v.src || v.url,
+          poster: this.resolvePosterUrl(v),
+        };
+      });
 
       // Check if the list actually changed
       const videosChanged = this.haveVideosChanged(this.videos, firebaseVideos);
@@ -669,12 +583,32 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   private resolvePosterUrl(v: any): string | undefined {
     const raw = v?.thumbnailUrl || v?.thumbnail || v?.thumb || v?.poster;
-    const pub = v?.cloudinaryPublicId;
-    // If stored thumbnail is missing or mistakenly points to the mp4, derive a proper first-frame thumb.
-    if ((!raw || String(raw).toLowerCase().includes('/video/upload/')) && pub) {
-      return this.cloudinaryService.getVideoThumbnail(pub, { so: 0, width: 480, crop: 'scale', quality: 'auto', format: 'jpg' });
+    const rawStr = raw != null ? String(raw) : '';
+    const pub = this.extractCloudinaryPublicId(v);
+    const looksLikeVideoAsset =
+      !rawStr ||
+      rawStr.toLowerCase().includes('/video/upload/') ||
+      rawStr.toLowerCase().endsWith('.mp4') ||
+      rawStr.toLowerCase().endsWith('.mov') ||
+      rawStr.toLowerCase().endsWith('.webm');
+    if (looksLikeVideoAsset && pub) {
+      return this.cloudinaryService.getVideoThumbnail(pub, {
+        so: 0,
+        width: 480,
+        crop: 'scale',
+        quality: 'auto',
+        format: 'jpg',
+      });
     }
-    return raw || undefined;
+    return rawStr || undefined;
+  }
+
+  private extractCloudinaryPublicId(v: any): string | undefined {
+    const direct = v?.cloudinaryPublicId;
+    if (direct != null && String(direct).trim()) return String(direct).trim();
+    const url = String(v?.videoUrl || v?.videoURL || v?.downloadURL || v?.src || '');
+    const m = url.match(/\/video\/upload\/(?:v\d+\/)?(.+?)(?:\.[a-z0-9]+)?(?:\?|$)/i);
+    return m?.[1] || undefined;
   }
 
   /** Check whether the videos list has changed */
@@ -716,57 +650,41 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   /** Manually refresh videos */
   async refreshVideos() {
     try {
-      const toast = await this.toastCtrl.create({
-        message: 'Refreshing videos...',
-        duration: 2000,
-        position: 'bottom'
-      });
-      await toast.present();
-      
-      this.attachVideosSubscription();
-      
-      const successToast = await this.toastCtrl.create({
-        message: 'Videos refreshed!',
-        duration: 2000,
-        position: 'bottom',
-        color: 'success'
-      });
-      await successToast.present();
+      await withSavingSpinner(this.loadingCtrl, async () => {
+        this.attachVideosSubscription();
+      }, 'Refreshing videos…');
+      await this.notifyUser('Your videos were refreshed.', 'Saved');
     } catch (error) {
       console.error('Refresh failed:', error);
-      await this.toast('Refresh failed. Please try again.', 'danger');
+      await this.notifyUser('Could not refresh videos. Please try again.', "Couldn't save");
     }
   }
 
   /** Sync videos with Cloudinary */
   async manualSyncVideos() {
     try {
-      const toast = await this.toastCtrl.create({
-        message: 'Syncing videos with Cloudinary...',
-        duration: 2000,
-        position: 'bottom'
-      });
-      await toast.present();
-      
-      const result = await this.firebaseService.syncVideosWithCloudinary();
-      await this.firebaseService.syncDeletionsFromCloudinary();
-      
+      let result = { added: 0, updated: 0, deleted: 0 };
+      await withSavingSpinner(this.loadingCtrl, async () => {
+        result = await this.firebaseService.syncVideosWithCloudinary();
+        await this.firebaseService.syncDeletionsFromCloudinary();
+      }, 'Syncing videos…');
+
       if (result.added > 0 || result.updated > 0 || result.deleted > 0) {
         await this.showSyncNotification(result);
         setTimeout(() => this.attachVideosSubscription(), 1000);
       } else {
-        await this.toast('All videos are already synchronized', 'success');
+        await this.notifyUser('All videos are already synchronized.', 'Saved');
       }
     } catch (error) {
       console.error('Manual sync failed:', error);
-      await this.toast('Sync failed. Please try again.', 'danger');
+      await this.notifyUser('Sync failed. Please try again.', "Couldn't save");
     }
   }
 
   /** Show a sync result notification */
   private async showSyncNotification(syncResult: { added: number; updated: number; deleted: number }) {
-    const message = `Sync complete: ${syncResult.added} added, ${syncResult.updated} updated, ${syncResult.deleted} deleted`;
-    await this.toast(message, 'success');
+    const message = `Sync complete: ${syncResult.added} added, ${syncResult.updated} updated, ${syncResult.deleted} deleted.`;
+    await this.notifyUser(message, 'Saved');
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
@@ -878,144 +796,306 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
-  onAddMenuPick(which: 'camera' | 'gallery') {
-    if (this.isPatientMode) return;
+  onAddMenuPick(which: 'camera' | 'upload') {
+    if (this.isPatientMode || this.uploadInProgress) return;
     this.closeAddMenu();
+    this.cdr.detectChanges();
 
-    // Defer clicks so the modal has time to close.
-    requestAnimationFrame(() => {
-      if (which === 'camera') this.cameraInput?.nativeElement?.click();
-      if (which === 'gallery') void this.selectVideoFromGallery();
-    });
+    // Wait for modal to close so Android keeps the user-gesture chain for camera/upload.
+    window.setTimeout(() => {
+      void this.beginVideoAcquisition(which);
+    }, 320);
   }
 
-  /** Handle file input selection */
-  async onFilePicked(event: Event, _source: 'camera' | 'gallery') {
+  /** Hidden file inputs after camera/upload choice (web and native). */
+  async onFilePicked(event: Event, source: 'camera' | 'upload') {
     const input = event.target as HTMLInputElement;
-    if (!input.files || !input.files.length) return;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.pendingVideoSource = source;
+    await this.onVideoFileReady(file);
+    this.pendingVideoSource = null;
+  }
 
-    const file = input.files[0];
-
-    const ok = await this.validateVideoFile(file);
-    if (!ok) {
-      input.value = '';
-      return;
-    }
-    
-    // Prompt for a video name
-    const suggested = (file.name || '').replace(/\.[^.]+$/, '');
-    const label = await this.promptForName('Enter a video name (optional)', suggested);
-
+  private async beginVideoAcquisition(which: 'camera' | 'upload'): Promise<void> {
     try {
-      // Upload the video (with spinner)
-      const loading = await this.loadingCtrl.create({ message: 'Uploading video...' });
-      await loading.present();
-      try {
-        await this.saveVideoFile(file, (label ?? '').trim() || undefined);
-      } finally {
-        await loading.dismiss();
+      this.pendingVideoSource = which;
+      const file =
+        which === 'camera'
+          ? await this.acquireVideoFromCamera()
+          : await this.acquireVideoUpload();
+      if (!file) {
+        this.pendingVideoSource = null;
+        return;
       }
-      
-      // Jump to the first video after upload
-      setTimeout(() => this.jumpToPage(this.videos.length > 1 ? 1 : 0), 0);
-      input.value = '';
-      await this.presentVideoUploadedModal();
+      await this.onVideoFileReady(file);
+      this.pendingVideoSource = null;
     } catch (error) {
-      console.error('Failed to save video:', error);
-      const msg = error instanceof Error ? error.message : 'Video upload failed. Please try again.';
-      await this.toast(msg, 'danger');
+      this.pendingVideoSource = null;
+      if (this.isUserCancelled(error)) return;
+      if (this.isVideoTooLongError(error)) {
+        await this.showVideoDurationError();
+        return;
+      }
+      console.error('Video acquisition failed:', error);
+      const msg = this.describeAcquisitionError(error, which);
+      await this.notifyUser(msg, "Couldn't open");
     }
   }
 
-  /** Pick a video from the gallery using the media service */
-  async selectVideoFromGallery() {
+  private isVideoTooLongError(error: unknown): boolean {
+    return error instanceof Error && error.message === 'VIDEO_TOO_LONG';
+  }
+
+  private describeAcquisitionError(error: unknown, which: 'camera' | 'upload'): string {
+    if (error instanceof Error && error.message) {
+      const m = error.message;
+      if (m === 'VIDEO_TOO_LONG') {
+        return 'Video must be 60 seconds or less';
+      }
+      if (m.includes('toLowerCase')) {
+        return 'Could not open the selected video. Please try another file.';
+      }
+      if (m === 'Invalid video file selected' || m === 'Selected video file is empty') {
+        return m;
+      }
+      if (m === 'Please choose a valid video file.') {
+        return m;
+      }
+      if (
+        m.includes('Could not read the selected video') ||
+        /failed to fetch/i.test(m) ||
+        /could not read/i.test(m)
+      ) {
+        return 'Could not read this video file. Please try another file.';
+      }
+      if (which === 'upload') {
+        return m || 'Could not upload this video. Please try again.';
+      }
+      return m;
+    }
+    return which === 'upload'
+      ? 'Could not upload this video. Please try again.'
+      : 'Could not open the camera. Please try again.';
+  }
+
+  private async acquireVideoFromCamera(): Promise<File | null> {
+    const input = this.cameraInput?.nativeElement;
+    if (!input) {
+      throw new Error('Camera input is not ready. Please try again.');
+    }
+    if (Capacitor.getPlatform() === 'web') {
+      return this.pickFileViaHiddenInput(input);
+    }
     try {
-      // On web, use the native file input to avoid blob/file URL fetch issues.
-      if (Capacitor.getPlatform() === 'web') {
-        this.galleryInput?.nativeElement?.click();
+      return await this.pickFileViaHiddenInput(input);
+    } catch {
+      return await this.mediaService.recordVideoWithDeviceCamera(VideoMemoriesPage.MAX_VIDEO_SECONDS);
+    }
+  }
+
+  /** Upload: file picker on web; native tries hidden input first, then FilePicker.pickFiles. */
+  private async acquireVideoUpload(): Promise<File | null> {
+    const input = this.uploadInput?.nativeElement;
+    if (!input) {
+      throw new Error('File picker is not ready. Please try again.');
+    }
+    try {
+      const file = await this.pickFileViaHiddenInput(input);
+      if (file) return file;
+      return null;
+    } catch (inputErr) {
+      if (!Capacitor.isNativePlatform()) {
+        throw inputErr;
+      }
+      return await this.mediaService.pickVideoForUpload(VideoMemoriesPage.MAX_VIDEO_SECONDS);
+    }
+  }
+
+  private pickFileViaHiddenInput(input?: HTMLInputElement | null): Promise<File | null> {
+    return new Promise((resolve, reject) => {
+      if (!input) {
+        reject(new Error('File picker is not ready'));
         return;
       }
 
-      const result = await this.mediaService.pickVideoFile();
-      
-      let file: File;
-      
-      // Convert picker result into a File object
-      if (result.base64) {
-        const response = await fetch(result.base64);
-        const blob = await response.blob();
-        file = new File([blob], result.fileName || 'video.mp4', { type: result.mimeType });
-      } else if (result.url) {
-        const response = await fetch(result.url);
-        const blob = await response.blob();
-        file = new File([blob], result.fileName || 'video.mp4', { type: result.mimeType });
-      } else {
-        throw new Error('No valid video data was received');
-      }
+      let settled = false;
+      const finish = (file: File | null) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('focus', onRefocus, true);
+        resolve(file);
+      };
 
+      const onRefocus = () => {
+        window.setTimeout(() => {
+          if (!settled && (!input.files || input.files.length === 0)) {
+            finish(null);
+          }
+        }, 400);
+      };
+
+      const handler = () => {
+        window.removeEventListener('focus', onRefocus, true);
+        const file = input.files?.[0] ?? null;
+        input.value = '';
+        input.removeEventListener('change', handler);
+        finish(file);
+      };
+
+      input.addEventListener('change', handler, { once: true });
+      window.addEventListener('focus', onRefocus, true);
+
+      try {
+        input.click();
+      } catch (err) {
+        window.removeEventListener('focus', onRefocus, true);
+        input.removeEventListener('change', handler);
+        reject(err instanceof Error ? err : new Error('Could not open file picker'));
+      }
+    });
+  }
+
+  private async onVideoFileReady(file: File): Promise<void> {
+    if (this.uploadInProgress) return;
+
+    const loader = await this.loadingCtrl.create({
+      message: 'Checking video…',
+      backdropDismiss: false,
+    });
+    await loader.present();
+
+    try {
       const ok = await this.validateVideoFile(file);
       if (!ok) return;
-      
-      // Prompt for a name and upload
-      const suggested = (result.fileName || '').replace(/\.[^.]+$/, '');
-      const label = await this.promptForName('Enter a video name (optional)', suggested);
 
-      const loading = await this.loadingCtrl.create({ message: 'Uploading video...' });
-      await loading.present();
+      this.clearVideoPreview();
+      this.pendingUploadFile = file;
+      this.previewObjectUrl = URL.createObjectURL(file);
+      this.previewVideoUrl = this.previewObjectUrl;
+      this.showVideoPreviewModal = true;
+      this.cdr.detectChanges();
+    } finally {
       try {
-        await this.saveVideoFile(file, (label ?? '').trim() || undefined);
-      } finally {
-        await loading.dismiss();
+        await loader.dismiss();
+      } catch {
+        /* ignore */
       }
-      setTimeout(() => this.jumpToPage(this.videos.length > 1 ? 1 : 0), 0);
-      await this.presentVideoUploadedModal();
-      
-    } catch (error) {
-      console.error('Video selection failed:', error);
-      const msg = error instanceof Error ? error.message : 'Failed to select a video. Please try again.';
-      await this.toast(msg, 'danger');
     }
   }
 
-  private async presentVideoUploadedModal(): Promise<void> {
+  cancelVideoPreview(): void {
+    if (this.uploadInProgress) return;
+    this.clearVideoPreview();
+    this.pendingUploadFile = null;
+    this.cdr.detectChanges();
+  }
+
+  confirmVideoPreview(): void {
+    if (!this.pendingUploadFile || this.uploadInProgress) return;
+    this.showVideoPreviewModal = false;
+    this.uploadTitleValue = '';
+    this.showUploadTitleModal = true;
+    this.cdr.detectChanges();
+  }
+
+  private clearVideoPreview(): void {
+    this.showVideoPreviewModal = false;
+    this.previewVideoUrl = null;
+    if (this.previewObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.previewObjectUrl);
+      } catch {
+        /* ignore */
+      }
+      this.previewObjectUrl = null;
+    }
+  }
+
+  cancelUploadTitle(): void {
+    if (this.uploadInProgress) return;
+    this.pendingUploadFile = null;
+    this.uploadTitleValue = '';
+    this.showUploadTitleModal = false;
+    this.clearVideoPreview();
+    this.cdr.detectChanges();
+  }
+
+  async confirmUploadWithTitle(): Promise<void> {
+    if (!this.pendingUploadFile || this.uploadInProgress) return;
+
+    const file = this.pendingUploadFile;
+    const label = (this.uploadTitleValue || '').trim() || undefined;
+    this.uploadInProgress = true;
+
     try {
-      const modal = await this.modalCtrl.create({
-        component: ConfirmModalComponent,
-        cssClass: 'confirm-modal--success',
-        backdropDismiss: false,
-        componentProps: {
-          title: 'Uploaded!',
-          message: 'Video uploaded successfully.',
-          confirmText: 'OK',
-          showDismiss: false,
-          tone: 'default',
+      await withSavingSpinner(
+        this.loadingCtrl,
+        async () => {
+          await this.saveVideoFile(file, label);
         },
-      });
-      await modal.present();
-      await modal.onDidDismiss();
-    } catch {
-      // fallback: do nothing (toast already handled elsewhere)
+        'Uploading video…'
+      );
+
+      this.pendingUploadFile = null;
+      this.uploadTitleValue = '';
+      this.showUploadTitleModal = false;
+      this.clearVideoPreview();
+      this.cdr.detectChanges();
+
+      await this.notifyUser('Video saved successfully.', 'Saved');
+    } catch (error) {
+      console.error('Failed to save video:', error);
+      const msg = error instanceof Error ? error.message : 'Video upload failed. Please try again.';
+      await this.notifyUser(msg, "Couldn't save");
+    } finally {
+      this.uploadInProgress = false;
     }
   }
 
-  /** Validate MP4 + size + duration (max 60 seconds). */
-  private async validateVideoFile(file: File): Promise<boolean> {
-    const type = (file.type || '').toLowerCase();
-    const name = (file.name || '').toLowerCase();
+  private isUserCancelled(error: unknown): boolean {
+    const msg =
+      typeof error === 'string'
+        ? error.toLowerCase()
+        : typeof (error as Error)?.message === 'string'
+          ? (error as Error).message.toLowerCase()
+          : '';
+    return msg === 'cancelled' || msg.includes('cancel');
+  }
 
-    const isMp4 = type === 'video/mp4' || name.endsWith('.mp4');
-    if (!isMp4) {
-      await this.toast('MP4 videos only. Please choose an .mp4 file.', 'danger');
+  /** Validate video type + size + duration (max 60 seconds). */
+  private async validateVideoFile(file: File | null | undefined): Promise<boolean> {
+    if (!file || !(file instanceof Blob) || file.size <= 0) {
+      await this.notifyUser('The selected file is empty or invalid.', "Couldn't open");
+      return false;
+    }
+
+    if (!this.isVideoFile(file)) {
+      await this.notifyUser('Please choose a valid video file.', "Couldn't open");
       return false;
     }
 
     if (file.size > VideoMemoriesPage.MAX_VIDEO_BYTES) {
       const mb = Math.round(VideoMemoriesPage.MAX_VIDEO_BYTES / (1024 * 1024));
-      await this.toast(`Video is too large. Please upload ${mb}MB or less.`, 'danger');
+      await this.notifyUser(`Video is too large. Please upload ${mb}MB or less.`, "Couldn't save");
       return false;
     }
 
     return await this.validateVideoDuration(file);
+  }
+
+  private isVideoFile(file: File): boolean {
+    const type = String(file.type || '').toLowerCase();
+    const name = String(file.name || '').toLowerCase();
+    if (type.startsWith('video/')) return true;
+    const hasVideoExt = /\.(mp4|mov|3gp|3gpp|mkv|webm|m4v)$/i.test(name);
+    if (hasVideoExt) return true;
+    // Realme / Android gallery often returns application/octet-stream for valid videos.
+    if (type === 'application/octet-stream' && file.size > 0 && name.length > 0) {
+      return true;
+    }
+    return false;
   }
 
   /** Validate video duration (max 60 seconds) + 720p max resolution. */
@@ -1027,8 +1107,13 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
       
       video.onloadedmetadata = () => {
         try { URL.revokeObjectURL(url); } catch {}
-        if (video.duration > VideoMemoriesPage.MAX_VIDEO_SECONDS) {
-          this.showVideoDurationError();
+        if (!Number.isFinite(video.duration) || video.duration <= 0) {
+          void this.notifyUser('Could not read this video. Please try another file.', "Couldn't open");
+          resolve(false);
+          return;
+        }
+        if (video.duration > VideoMemoriesPage.MAX_VIDEO_SECONDS + 0.05) {
+          void this.showVideoDurationError();
           resolve(false);
           return;
         }
@@ -1054,6 +1139,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
       video.onerror = () => {
         console.error('Error loading video metadata');
         try { URL.revokeObjectURL(url); } catch {}
+        void this.notifyUser('Could not read this video. Please try another file.', "Couldn't open");
         resolve(false);
       };
       
@@ -1061,12 +1147,9 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  /** Show an error alert when the video is too long */
+  /** Show an error alert when the video is too long (before preview). */
   private async showVideoDurationError() {
-    await this.confirmService.notify(
-      'Videos must be 60 seconds or less. Please choose a shorter video.',
-      'Video too long'
-    );
+    await this.confirmService.notify('Video must be 60 seconds or less', 'Please check');
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
@@ -1745,31 +1828,44 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   /** Save video edits */
   async saveVideoEdit() {
-    if (!this.videoBeingEdited) return;
+    if (!this.videoBeingEdited || this.uploadInProgress) return;
+
+    const newLabel = (this.editVideoTitle || '').trim();
+    const videoId = this.videoBeingEdited.id;
 
     try {
-      this.videoBeingEdited.label = this.editVideoTitle;
-      
-      this.prepareProgress();
-      this.rebuildDisplay();
-      
-      // Update in Firebase
-      if (this.videoBeingEdited.id) {
-        await this.firebaseService.updateVideoMetadata(this.videoBeingEdited.id, {
-          title: this.editVideoTitle
-        });
-      }
-      
-      // Update the selected video if it matches
-      if (this.selectedVideo && this.selectedVideo.id === this.videoBeingEdited.id) {
-        this.selectedVideo.label = this.editVideoTitle;
-      }
-      
-      await this.toast('Video updated', 'success');
+      await withSavingSpinner(
+        this.loadingCtrl,
+        async () => {
+          if (videoId) {
+            await this.firebaseService.updateVideoMetadata(videoId, {
+              title: newLabel || undefined,
+            });
+          }
+
+          this.videoBeingEdited!.label = newLabel || undefined;
+
+          const idx = this.videos.findIndex((v) => v.id === videoId);
+          if (idx >= 0) {
+            this.videos[idx].label = newLabel || undefined;
+          }
+
+          if (this.selectedVideo && this.selectedVideo.id === videoId) {
+            this.selectedVideo.label = newLabel || undefined;
+          }
+
+          this.prepareProgress();
+          this.rebuildDisplay();
+          this.cdr.detectChanges();
+        },
+        'Saving…'
+      );
+
+      await this.notifyUser('Video updated.', 'Saved');
       this.closeEditModal();
     } catch (err) {
       console.error('Failed to update video:', err);
-      await this.toast('Failed to update video', 'danger');
+      await this.notifyUser('Failed to update video. Please try again.', "Couldn't save");
     }
   }
 
@@ -1954,22 +2050,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  /** Prompt the user for a name */
-  private async promptForName(header: string, value: string): Promise<string | null> {
-    const alert = await this.alertCtrl.create({
-      header,
-      cssClass: 'alala-ion-alert',
-      inputs: [{ name: 'label', type: 'text', placeholder: '(optional)', value }],
-      buttons: [{ text: 'Skip', role: 'cancel' }, { text: 'Save', role: 'confirm' }],
-      backdropDismiss: true,
-    });
-    await alert.present();
-    const { role, data } = await alert.onDidDismiss();
-    if (role !== 'confirm') return null;
-    return (data?.values?.label ?? '') as string;
-  }
-
-  /** Generate a thumbnail from a video URL */
+  /** Generate a thumbnail from a video URL (first frame at 0s, then fallbacks). */
   private generateThumbnailFromVideo(videoUrl: string): Promise<string | null> {
     return new Promise((resolve) => {
       try {
@@ -1981,109 +2062,130 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
         video.src = videoUrl;
 
         const cleanup = () => {
-          try { video.pause(); } catch {}
-          video.src = '';
-          
-        };
-
-        const seekToPreviewTime = () => {
           try {
-            const dur = Number.isFinite(video.duration) ? video.duration : 0;
-            const target = Math.max(0.1, Math.min(1, dur ? dur * 0.05 : 1));
-            video.currentTime = target;
-          } catch {}
-        };
-
-        const onSeeked = () => {
+            video.pause();
+          } catch {
+            /* ignore */
+          }
+          video.removeAttribute('src');
           try {
-            const canvas = document.createElement('canvas') as HTMLCanvasElement;
-            canvas.width = video.videoWidth || 320;
-            canvas.height = video.videoHeight || 180;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) { cleanup(); resolve(null); return; }
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const dataUrl = canvas.toDataURL('image/png');
-            cleanup();
-            resolve(dataUrl);
-          } catch (err) {
-            cleanup();
-            resolve(null);
+            video.load();
+          } catch {
+            /* ignore */
           }
         };
 
-        const onError = () => { cleanup(); resolve(null); };
-
-        // Some files have a black/empty first frame; seeking slightly forward helps.
-        video.addEventListener('loadeddata', seekToPreviewTime, { once: true });
-        video.addEventListener('loadedmetadata', seekToPreviewTime, { once: true });
-        video.addEventListener('seeked', onSeeked, { once: true });
-        video.addEventListener('error', onError, { once: true });
-
-        // Timeout fallback
-        setTimeout(() => {
+        const captureFrame = (): string | null => {
           try {
-            const canvas = document.createElement('canvas') as HTMLCanvasElement;
-            canvas.width = video.videoWidth || 320;
-            canvas.height = video.videoHeight || 180;
+            const w = video.videoWidth || 0;
+            const h = video.videoHeight || 0;
+            if (w <= 0 || h <= 0) return null;
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
             const ctx = canvas.getContext('2d');
-            if (!ctx) { cleanup(); resolve(null); return; }
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const dataUrl = canvas.toDataURL('image/png');
-            cleanup();
-            resolve(dataUrl);
-          } catch (err) {
-            cleanup();
-            resolve(null);
+            if (!ctx) return null;
+            ctx.drawImage(video, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', 0.82);
+          } catch {
+            return null;
           }
-        }, 1500);
+        };
 
-      } catch (e) {
+        const seekTimes = [0, 0.05, 0.1, 0.25, 0.5, 1];
+        let idx = 0;
+        let settled = false;
+
+        const finish = (url: string | null) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(url);
+        };
+
+        const tryNextSeek = () => {
+          if (idx >= seekTimes.length) {
+            finish(null);
+            return;
+          }
+          const t = seekTimes[idx++];
+          const onSeeked = () => {
+            video.removeEventListener('seeked', onSeeked);
+            const frame = captureFrame();
+            if (frame) {
+              finish(frame);
+            } else {
+              tryNextSeek();
+            }
+          };
+          video.addEventListener('seeked', onSeeked, { once: true });
+          try {
+            video.currentTime = t;
+          } catch {
+            tryNextSeek();
+          }
+        };
+
+        video.addEventListener(
+          'loadeddata',
+          () => tryNextSeek(),
+          { once: true }
+        );
+        video.addEventListener('error', () => finish(null), { once: true });
+        window.setTimeout(() => {
+          if (!settled) {
+            const frame = captureFrame();
+            finish(frame);
+          }
+        }, 4000);
+      } catch {
         resolve(null);
       }
     });
   }
 
+  private needsGeneratedPoster(video: VideoView): boolean {
+    const p = String(video.poster || '');
+    if (!p || p === this.placeholderDataUrl) return true;
+    const lower = p.toLowerCase();
+    return lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.webm');
+  }
+
   /** Generate thumbnails for videos that don't have one */
   private generateThumbnailsForVideos() {
     this.videos.forEach((vid) => {
-      if (!vid.poster && vid.src) {
-        this.generateThumbnailFromVideo(vid.src).then((dataUrl) => {
+      if (!vid.src || !this.needsGeneratedPoster(vid)) return;
+      this.generateThumbnailFromVideo(vid.src)
+        .then((dataUrl) => {
           if (dataUrl) {
             vid.poster = dataUrl;
             this.cdr.detectChanges();
           }
-        }).catch((err) => {
+        })
+        .catch((err) => {
           console.debug('Thumbnail generation failed for', vid.id, err);
         });
-      }
     });
   }
 
   /** Handle thumbnail image errors */
   onThumbError(ev: Event, video?: VideoView) {
-    try {
-      const img = ev?.target as HTMLImageElement | null;
-      if (img) img.src = this.placeholderDataUrl;
-      if (video) video.poster = this.placeholderDataUrl;
-      this.cdr.detectChanges();
-    } catch (e) {}
-  }
-
-  /** Handle thumbnail video errors */
-  onThumbVideoError(ev: Event, video?: VideoView) {
-    try {
-      const vid = ev?.target as HTMLVideoElement | null;
-      if (vid) {
-        try { vid.pause(); } catch {}
-        vid.poster = this.placeholderDataUrl;
-        vid.src = '';
-      }
-      if (video) {
+    if (!video?.src) return;
+    this.generateThumbnailFromVideo(video.src)
+      .then((dataUrl) => {
+        if (dataUrl) {
+          video.poster = dataUrl;
+          const img = ev?.target as HTMLImageElement | null;
+          if (img) img.src = dataUrl;
+          this.cdr.detectChanges();
+          return;
+        }
+        const img = ev?.target as HTMLImageElement | null;
+        if (img) img.src = this.placeholderDataUrl;
         video.poster = this.placeholderDataUrl;
-        video.src = '';
-      }
-      this.cdr.detectChanges();
-    } catch (e) {}
+        this.cdr.detectChanges();
+      })
+      .catch(() => {});
   }
 
   /** Format seconds as M:SS */
@@ -2106,14 +2208,23 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.location.back();
   }
 
-  /** Show a toast message */
+  private async notifyUser(
+    message: string,
+    title: 'Saved' | 'Deleted' | "Couldn't save" | "Couldn't open" | 'Please check' | 'Notice' = 'Notice'
+  ): Promise<void> {
+    await this.confirmService.notify(message, title);
+  }
+
+  /** Modal-only feedback (no toasts) for Video Memories. */
   private async toast(message: string, color: 'success' | 'warning' | 'danger' | 'primary' = 'primary') {
-    const t = await this.toastCtrl.create({
-      message,
-      duration: 2000,
-      color,
-      position: 'bottom'
-    });
-    await t.present();
+    const title =
+      color === 'danger'
+        ? "Couldn't save"
+        : color === 'success'
+          ? 'Saved'
+          : color === 'warning'
+            ? 'Please check'
+            : 'Notice';
+    await this.notifyUser(message, title);
   }
 }

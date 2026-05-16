@@ -6,10 +6,17 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "ionic:serve": "ionic serve",
+    "ionic:build": "ionic build",
     "build": "ng build",
+    "build:dev": "ng build --configuration=development",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
-    "lint": "ng lint"
+    "lint": "ng lint",
+    "sync:android": "npx cap sync android",
+    "open:android": "npx cap open android",
+    "android:prep": "npm run build && npm run sync:android",
+    "android:prep:dev": "npm run build:dev && npm run sync:android"
   },
   "private": true,
   "dependencies": {
@@ -60,6 +67,7 @@
     "@angular/language-service": "^20.0.0",
     "@capacitor/cli": "7.4.2",
     "@ionic/angular-toolkit": "^12.0.0",
+    "@ionic/cli": "^7.2.1",
     "@types/cordova-plugin-media-capture": "^0.0.3",
     "@types/jasmine": "~5.1.0",
     "@typescript-eslint/eslint-plugin": "^8.18.0",

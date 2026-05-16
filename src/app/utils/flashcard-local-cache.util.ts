@@ -15,7 +15,18 @@ function isInlineDataUrl(v: string | null | undefined): boolean {
   return typeof v === 'string' && v.startsWith('data:');
 }
 
-/** Strip huge base64 payloads from cache rows; keep playable URLs only. */
+/** Max base64 image size we keep in localStorage per card (Android instant grid display). */
+const MAX_CACHED_IMAGE_BYTES = 520_000;
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) return dataUrl.length;
+  const b64 = dataUrl.slice(comma + 1).trim();
+  const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  return Math.floor((b64.length * 3) / 4) - padding;
+}
+
+/** Strip huge base64 audio from cache rows; keep images under size cap for immediate Android render. */
 export function toLightweightFlashcardCacheRow<T extends FlashcardCacheRow>(card: T): T {
   const out = { ...card } as T;
   if (isInlineDataUrl(out.audio)) {
@@ -26,9 +37,11 @@ export function toLightweightFlashcardCacheRow<T extends FlashcardCacheRow>(card
     const m = out.audio.match(/(aud_[^/?#]+\.(m4a|mp3|wav|ogg|webm|aac|mp4))/i);
     if (m) (out as FlashcardCacheRow).audioPath = m[1];
   }
-  // Never keep inline images in localStorage — they blow the quota quickly.
-  if (isInlineDataUrl(out.image)) {
-    delete (out as FlashcardCacheRow).image;
+  if (isInlineDataUrl(out.image) && out.image) {
+    const bytes = estimateDataUrlBytes(out.image);
+    if (bytes > MAX_CACHED_IMAGE_BYTES) {
+      delete (out as FlashcardCacheRow).image;
+    }
   }
   return out;
 }

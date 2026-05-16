@@ -1,0 +1,23 @@
+/** Square (1:1) flashcard photo on People / Objects / Places / custom category. */
+.game-home-screen .image-container {
+  --flashcard-img-size: min(88vw, 42vh, 300px);
+  width: var(--flashcard-img-size);
+  height: var(--flashcard-img-size);
+  max-width: var(--flashcard-img-size);
+  max-height: var(--flashcard-img-size);
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
+  box-sizing: border-box;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+  }
+}
+
+.plt-android .game-home-screen .image-container {
+  --flashcard-img-size: min(86vw, 38vh, 280px);
+}

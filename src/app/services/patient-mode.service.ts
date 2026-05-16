@@ -1,29 +1,36 @@
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
-import { ConfirmService } from './confirm.service';
-import { PatientModeToastService } from './patient-mode-toast.service';
+import { LoadingController, ModalController } from '@ionic/angular';
+import { ConfirmModalComponent } from '../shared/confirm-modal/confirm-modal.component';
 import { isPatientModeRouteAllowed } from '../utils/patient-mode-routes.util';
 
 const STORAGE_KEY = 'patientMode';
 
-/** Central Patient Mode lock/unlock — confirmations only, no password. */
+/** Central Patient Mode lock/unlock — modals only (no toasts). */
 @Injectable({ providedIn: 'root' })
 export class PatientModeService {
   constructor(
-    private confirmService: ConfirmService,
-    private patientModeToast: PatientModeToastService,
+    private modalCtrl: ModalController,
+    private loadingCtrl: LoadingController,
     private router: Router
   ) {}
 
   isPatientModeEnabled(): boolean {
     try {
-      return localStorage.getItem(STORAGE_KEY) === 'true';
+      const raw = (localStorage.getItem(STORAGE_KEY) || '').trim();
+      if (!raw) return false;
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+      try {
+        return !!JSON.parse(raw);
+      } catch {
+        return false;
+      }
     } catch {
       return false;
     }
   }
 
-  /** Subscribe via window `patientMode-changed` (detail: boolean). */
   setPatientMode(enabled: boolean): void {
     try {
       localStorage.setItem(STORAGE_KEY, enabled ? 'true' : 'false');
@@ -33,63 +40,111 @@ export class PatientModeService {
     window.dispatchEvent(new CustomEvent('patientMode-changed', { detail: enabled }));
   }
 
-  /**
-   * Tap when Patient Mode is OFF → confirm, then enable.
-   * Returns true if mode was enabled.
-   */
+  private async dismissBlockingOverlays(): Promise<void> {
+    try {
+      const top = await this.loadingCtrl.getTop();
+      if (top) await top.dismiss();
+    } catch {
+      /* noop */
+    }
+  }
+
+  private async presentConfirmModal(opts: {
+    title: string;
+    message: string;
+    confirmText: string;
+    cancelText?: string;
+    tone?: 'default' | 'danger';
+    showDismiss?: boolean;
+  }): Promise<boolean> {
+    await this.dismissBlockingOverlays();
+    const modal = await this.modalCtrl.create({
+      component: ConfirmModalComponent,
+      cssClass: 'app-confirm-modal',
+      backdropDismiss: false,
+      componentProps: {
+        title: opts.title,
+        message: opts.message,
+        confirmText: opts.confirmText,
+        cancelText: opts.cancelText ?? 'Cancel',
+        tone: opts.tone ?? 'default',
+        showDismiss: opts.showDismiss !== false,
+      },
+    });
+    await modal.present();
+    const res = await modal.onWillDismiss<boolean>();
+    return res.role !== 'backdrop' && !!res.data;
+  }
+
+  private async presentNoticeModal(title: string, message: string): Promise<void> {
+    await this.dismissBlockingOverlays();
+    const modal = await this.modalCtrl.create({
+      component: ConfirmModalComponent,
+      cssClass: 'app-confirm-modal confirm-modal--success',
+      backdropDismiss: false,
+      componentProps: {
+        title,
+        message,
+        confirmText: 'OK',
+        showDismiss: false,
+        tone: 'default',
+      },
+    });
+    await modal.present();
+    await modal.onDidDismiss();
+  }
+
   async requestEnable(): Promise<boolean> {
     if (this.isPatientModeEnabled()) return false;
 
-    const ok = await this.confirmService.confirm({
+    const ok = await this.presentConfirmModal({
       title: 'Enable Patient Mode?',
-      message: 'This will restrict caregiver controls.',
-      confirmText: 'Yes',
+      message:
+        'This will restrict caregiver controls. The patient will not see add, edit, or delete buttons.',
+      confirmText: 'Yes, enable',
       cancelText: 'Cancel',
     });
     if (!ok) return false;
 
     this.setPatientMode(true);
-    await this.patientModeToast.showPatientModeOn('Patient Mode Enabled');
+    await this.presentNoticeModal('Patient Mode Enabled', 'Caregiver controls are now hidden for the patient.');
     this.ensurePatientSafeRoute();
     return true;
   }
 
-  /**
-   * After long-press when ON → confirm, then disable.
-   * Returns true if mode was disabled.
-   */
   async requestDisable(): Promise<boolean> {
     if (!this.isPatientModeEnabled()) return false;
 
-    const ok = await this.confirmService.confirm({
+    const ok = await this.presentConfirmModal({
       title: 'Disable Patient Mode?',
-      message: 'Caregiver controls will be enabled.',
-      confirmText: 'Yes',
+      message: 'Caregiver controls will be enabled again.',
+      confirmText: 'Yes, disable',
       cancelText: 'Cancel',
     });
     if (!ok) return false;
 
     this.setPatientMode(false);
-    await this.patientModeToast.showPatientModeDisabled();
+    await this.presentNoticeModal('Patient Mode Disabled', 'Caregiver controls are available again.');
     return true;
   }
 
-  /** Footer tap: enable when off; hint when on (unlock requires long-press). */
+  /** Footer tap: enable when off; info modal when on (unlock requires long-press). */
   async onNavTap(): Promise<void> {
     if (!this.isPatientModeEnabled()) {
       await this.requestEnable();
       return;
     }
-    await this.patientModeToast.showLongPressHint();
+    await this.presentNoticeModal(
+      'Patient Mode is on',
+      'Press and hold the Caregiver tab for 3 seconds to disable Patient Mode.'
+    );
   }
 
-  /** Footer long-press (3.5s) when Patient Mode is on. */
   async onNavLongPress(): Promise<void> {
     if (!this.isPatientModeEnabled()) return;
     await this.requestDisable();
   }
 
-  /** Redirect to Home if the current route is caregiver-only. */
   ensurePatientSafeRoute(): void {
     if (!this.isPatientModeEnabled()) return;
     const url = this.router.url || '/home';

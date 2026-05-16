@@ -1,18 +1,29 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, NgZone, ViewChild, ElementRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, LoadingController } from '@ionic/angular';
-import { withDeletingSpinner } from '../../utils/delete-loading.util';
+import { withDeletingSpinner, withSavingSpinner } from '../../utils/delete-loading.util';
 import { FirebaseService, PATIENT_OWNER_CAREGIVER_LS_KEY } from '../../services/firebase.service';
 import { Location } from '@angular/common';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 import { trySaveFlashcardListToLocalStorage } from '../../utils/flashcard-local-cache.util';
 import {
   applyFlashcardAudioElementSrc,
   resolveFlashcardAudioUrl,
   revokeFlashcardAudioBlobUrl,
 } from '../../utils/flashcard-audio.util';
-
+import {
+  flashcardDisplayImage,
+  mapFirestoreFlashcardRow,
+  mergeFlashcardLists,
+  upsertFlashcardFromEvent,
+} from '../../utils/flashcard-list-sync.util';
+import {
+  dispatchFlashcardUpdated,
+  patchFlashcardInList,
+  saveBuiltinFlashcardEdit,
+} from '../../utils/flashcard-page-edit.util';
 
 interface PlaceCard {
   id?: string;
@@ -74,6 +85,7 @@ export class PlacesPage implements OnInit, OnDestroy {
     private alertCtrl: AlertController,
     private firebaseService: FirebaseService,
     private confirmService: ConfirmService,
+    private patientModeService: PatientModeService,
     private loadingCtrl: LoadingController,
     private cdr: ChangeDetectorRef,
     private ngZone: NgZone,
@@ -102,29 +114,31 @@ export class PlacesPage implements OnInit, OnDestroy {
 
     
     window.addEventListener('flashcard-added', (e: any) => {
-      
       if (e.detail?.category === 'places') {
-        
-        
-        this.reloadFromLocalStorage();
-        
+        this.applyFlashcardEventDetail(e.detail);
       }
     });
-    
+
     window.addEventListener('flashcard-updated', (e: any) => {
-      
       if (e.detail?.category === 'places') {
-        
-        
-        this.reloadFromLocalStorage();
-        
+        this.applyFlashcardEventDetail(e.detail);
       }
     });
   }
 
+  ionViewWillLeave(): void {
+    this.stopAudio();
+    this.closeCardMenu();
+  }
+
   ionViewWillEnter() {
     this.loadPatientMode();
-    this.placeCards = this.getCards();
+    const cached = this.getCards();
+    if (this.placeCards.length === 0) {
+      this.placeCards = cached;
+    } else if (cached.length) {
+      this.placeCards = mergeFlashcardLists(this.placeCards, cached);
+    }
     if (this.placeCards.length === 0) {
       this.currentCard = null;
       this.stopAudio();
@@ -158,9 +172,7 @@ export class PlacesPage implements OnInit, OnDestroy {
 
   
   private loadPatientMode() {
-    try {
-      this.isPatientMode = localStorage.getItem('patientMode') === 'true';
-    } catch { this.isPatientMode = false; }
+    this.isPatientMode = this.patientModeService.isPatientModeEnabled();
   }
 
   
@@ -392,6 +404,10 @@ export class PlacesPage implements OnInit, OnDestroy {
   async deleteCurrentCard() {
     if (!this.currentCard) return;
 
+    this.closeImageModal();
+    this.closeCardMenu();
+    this.showEditModal = false;
+
     const ok = await this.confirmService.confirm({
       title: 'Delete place?',
       message: `Remove “${this.currentCard.label || 'this place'}”? This can’t be undone.`,
@@ -459,8 +475,10 @@ export class PlacesPage implements OnInit, OnDestroy {
 
   openEditModal() {
     if (!this.currentCard) return;
+    this.closeImageModal();
+    this.closeCardMenu();
     this.editCardLabel = this.currentCard.label || '';
-    this.editCardImage = this.currentCard.image || '';
+    this.editCardImage = flashcardDisplayImage(this.currentCard) || '';
     this.showEditModal = true;
   }
 
@@ -489,36 +507,42 @@ export class PlacesPage implements OnInit, OnDestroy {
   }
 
   async saveCardEdit() {
-    if (!this.currentCard) return;
+    if (!this.currentCard?.id) return;
+
+    const label = (this.editCardLabel || '').trim();
+    if (!label) {
+      await this.confirmService.notify('Please enter a name before saving.', 'Name required');
+      return;
+    }
+
+    const ok = await this.confirmService.confirm({
+      title: 'Save changes?',
+      message: `Update “${label}”?`,
+      confirmText: 'Save',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
+
+    const cardId = this.currentCard.id;
+    const image = this.editCardImage || '';
 
     try {
-      this.currentCard.label = this.editCardLabel;
-      this.currentCard.image = this.editCardImage;
+      await withSavingSpinner(this.loadingCtrl, async () => {
+        await saveBuiltinFlashcardEdit(this.firebaseService, 'places', cardId, label, image);
 
-      const uid = this.firebaseService.getCurrentUser()?.uid || 'anon';
-      const storageKey = `placesCards_${uid}`;
-      const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      const cardIndex = existing.findIndex((item: any) => item.id === this.currentCard!.id);
-      if (cardIndex !== -1) {
-        existing[cardIndex].label = this.editCardLabel;
-        existing[cardIndex].image = this.editCardImage;
-        localStorage.setItem(storageKey, JSON.stringify(existing));
-      }
+        const list = patchFlashcardInList(this.placeCards, cardId, label, image);
+        this.placeCards = list;
+        this.saveCards(list);
+        this.syncCurrentCardFromList(list);
+        dispatchFlashcardUpdated(cardId, 'places', label, image);
 
-      if (this.currentCard.id) {
-        await this.firebaseService.updateFlashcard(this.currentCard.id, {
-          label: this.editCardLabel,
-          image: this.editCardImage
-        });
-      }
-
-      this.cdr.detectChanges();
-      await this.toast('Place updated successfully', 'success');
-      this.closeEditModal();
-      this.closeImageModal();
+        this.cdr.detectChanges();
+        this.closeEditModal();
+      });
+      await this.confirmService.notify('Place was updated.', 'Saved');
     } catch (err) {
       console.error('Failed to update card:', err);
-      await this.toast('Failed to update', 'danger');
+      await this.confirmService.notify('Could not save changes. Please try again.', "Couldn't save");
     }
   }
 
@@ -527,7 +551,7 @@ export class PlacesPage implements OnInit, OnDestroy {
   }
 
   goBack() {
-    this.router.navigate(['/memory-categories']);
+    this.location.back();
   }
 
   
@@ -551,6 +575,7 @@ export class PlacesPage implements OnInit, OnDestroy {
     const idx = this.placeCards.findIndex(c => c.id === id);
     if (idx >= 0) {
       this.setCard(idx);
+      this.isImageModalOpen = true;
     }
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -558,6 +583,24 @@ export class PlacesPage implements OnInit, OnDestroy {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
+  }
+
+  trackByCardId(_index: number, card: PlaceCard): string {
+    return card.id || `${card.label || ''}::${card.image || ''}`;
+  }
+
+  cardImgSrc(card: PlaceCard | null | undefined): string {
+    return flashcardDisplayImage(card);
+  }
+
+  openGridCard(card: PlaceCard): void {
+    const idx = card.id ? this.placeCards.findIndex((c) => c.id === card.id) : -1;
+    if (idx >= 0) {
+      this.setCard(idx);
+    } else {
+      this.currentCard = card;
+    }
+    this.openImageModal();
   }
 
   private attachFlashcardsSubscription() {
@@ -577,14 +620,7 @@ export class PlacesPage implements OnInit, OnDestroy {
 
           const seen = new Set<string>();
           const mapped = places
-            .map((c: any) => ({
-              id: c.id,
-              label: c.label,
-              image: c.src || c.image,
-              audio: c.audio || undefined,
-              audioPath: c.audioPath || undefined,
-              duration: Number(c.duration || 0),
-            }))
+            .map((c: any) => mapFirestoreFlashcardRow(c as Record<string, unknown>))
             .filter((c: any) => {
               const key = c.id ? String(c.id) : `${(c.label || '').toLowerCase()}::${c.image || ''}`;
               if (seen.has(key)) return false;
@@ -592,9 +628,10 @@ export class PlacesPage implements OnInit, OnDestroy {
               return true;
             });
 
-          this.saveCards(mapped);
-          this.placeCards = mapped;
-          this.syncCurrentCardFromList(mapped);
+          const merged = mergeFlashcardLists(this.placeCards, mapped);
+          this.saveCards(merged);
+          this.placeCards = merged;
+          this.syncCurrentCardFromList(merged);
           this.applyFocusCardFromQuery();
           this.cdr.markForCheck();
         });
@@ -606,7 +643,7 @@ export class PlacesPage implements OnInit, OnDestroy {
 
   
   openImageModal() {
-    if (this.currentCard?.image) {
+    if (this.currentCard && (this.cardImgSrc(this.currentCard) || this.currentCard.label)) {
       this.isImageModalOpen = true;
     }
   }
@@ -615,7 +652,16 @@ export class PlacesPage implements OnInit, OnDestroy {
     this.isImageModalOpen = false;
   }
 
-  
+  private applyFlashcardEventDetail(detail: unknown): void {
+    this.ngZone.run(() => {
+      const next = upsertFlashcardFromEvent(this.placeCards, detail as Parameters<typeof upsertFlashcardFromEvent>[1]);
+      this.placeCards = next;
+      this.saveCards(next);
+      this.syncCurrentCardFromList(next);
+      this.cdr.markForCheck();
+    });
+  }
+
   reloadFromLocalStorage() {
     
     const previousCount = this.placeCards.length;

@@ -122,7 +122,6 @@
         </div>
       </div>
 
-      
       <div class="area area-nav">
         <div class="nav-choices-grid">
           <button
@@ -152,31 +151,20 @@
     </div>
   </div>
 
-  <div class="detail-overlay" *ngIf="isImageModalOpen" (click)="closeImageModal()">
-    <div class="detail-card" (click)="$event.stopPropagation()">
-      <button class="close-btn" (click)="closeImageModal()">
-        <ion-icon name="close"></ion-icon>
+  <div class="media-reels-viewer media-reels-viewer--simple" *ngIf="isImageModalOpen">
+    <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
+      <button type="button" class="media-reels-viewer__back-btn" (click)="closeImageModal()" aria-label="Back">
+        <ion-icon name="arrow-back-outline"></ion-icon>
       </button>
-      
-      <h3 class="card-title">{{ currentCard?.label || 'Item' }}</h3>
-      
-      <div class="image-container-modal">
-        <img [src]="currentCard?.image" [alt]="currentCard?.label || 'Item'" class="card-image" *ngIf="currentCard?.image" />
-      </div>
-      
-      <div class="card-actions" *ngIf="!isPatientMode">
-        <button type="button" class="action-btn-modal edit-btn" (click)="openEditModal()">
-          <ion-icon name="create-outline"></ion-icon>
-          Edit
-        </button>
-        <button type="button" class="action-btn-modal delete-btn" (click)="deleteCurrentCard()">
-          <ion-icon name="trash-outline"></ion-icon>
-          Delete
-        </button>
-      </div>
+    </header>
+    <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
+      <img
+        class="media-reels-viewer__img"
+        *ngIf="currentCard?.image"
+        [src]="currentCard?.image"
+        [alt]="currentCard?.label || 'Item'" />
     </div>
   </div>
-
   <div class="edit-overlay" *ngIf="showEditModal" (click)="closeEditModal()">
     <div class="edit-card" (click)="$event.stopPropagation()">
       <button class="close-btn" (click)="closeEditModal()">

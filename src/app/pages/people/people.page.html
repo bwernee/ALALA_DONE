@@ -24,7 +24,7 @@
     
     <div class="page-body">
     
-    <div *ngIf="!currentCard" class="empty-state empty-state--illustrated">
+    <div *ngIf="peopleCards.length === 0" class="empty-state empty-state--illustrated">
       <div class="empty-state__blob" aria-hidden="true"></div>
       <div class="empty-state__card">
         <span class="empty-state__pin empty-state__pin--tr" aria-hidden="true">
@@ -53,7 +53,6 @@
       </button>
     </div>
 
-    
     <div *ngIf="currentCard" class="places-grid" aria-live="polite">
 
       <div class="area area-name">
@@ -74,17 +73,15 @@
         </div>
       </div>
 
-      
       <div class="area area-image">
         <div class="image-container" (click)="openImageModal()">
           <img
-            [src]="currentCard.image"
+            [src]="cardImgSrc(currentCard)"
             [alt]="currentCard.label || 'Person'"
           />
         </div>
       </div>
 
-      
       <div class="area area-controls">
         <div class="audio-shell" [class.audio-shell--no-audio]="!currentCard.audio && !currentCard.audioPath">
           <div class="audio-player" [class.audio-player--ghost]="!currentCard.audio && !currentCard.audioPath">
@@ -125,7 +122,6 @@
         </div>
       </div>
 
-      
       <div class="area area-nav">
         <div class="nav-choices-grid">
           <button
@@ -133,8 +129,7 @@
             class="option-button nav-choice"
             (click)="prevCard()"
             [disabled]="peopleCards.length <= 1"
-            aria-label="Previous"
-          >
+            aria-label="Previous">
             <ion-icon name="arrow-back-outline" class="option-caret left" aria-hidden="true"></ion-icon>
             <span class="option-text">Previous</span>
           </button>
@@ -144,8 +139,7 @@
             class="option-button nav-choice"
             (click)="nextCard()"
             [disabled]="peopleCards.length <= 1"
-            aria-label="Next"
-          >
+            aria-label="Next">
             <span class="option-text">Next</span>
             <ion-icon name="arrow-forward-outline" class="option-caret" aria-hidden="true"></ion-icon>
           </button>
@@ -155,28 +149,18 @@
     </div>
   </div>
 
-  <div class="detail-overlay" *ngIf="isImageModalOpen" (click)="closeImageModal()">
-    <div class="detail-card" (click)="$event.stopPropagation()">
-      <button class="close-btn" (click)="closeImageModal()">
-        <ion-icon name="close"></ion-icon>
+  <div class="media-reels-viewer media-reels-viewer--simple" *ngIf="isImageModalOpen">
+    <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
+      <button type="button" class="media-reels-viewer__back-btn" (click)="closeImageModal()" aria-label="Back">
+        <ion-icon name="arrow-back-outline"></ion-icon>
       </button>
-      
-      <h3 class="card-title">{{ currentCard?.label || 'Person' }}</h3>
-      
-      <div class="image-container-modal">
-        <img [src]="currentCard?.image" [alt]="currentCard?.label || 'Person'" class="card-image" *ngIf="currentCard?.image" />
-      </div>
-      
-      <div class="card-actions" *ngIf="!isPatientMode">
-        <button type="button" class="action-btn-modal edit-btn" (click)="openEditModal()">
-          <ion-icon name="create-outline"></ion-icon>
-          Edit
-        </button>
-        <button type="button" class="action-btn-modal delete-btn" (click)="deleteCurrentCard()">
-          <ion-icon name="trash-outline"></ion-icon>
-          Delete
-        </button>
-      </div>
+    </header>
+    <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
+      <img
+        class="media-reels-viewer__img"
+        *ngIf="cardImgSrc(currentCard)"
+        [src]="cardImgSrc(currentCard)"
+        [alt]="currentCard?.label || 'Person'" />
     </div>
   </div>
 

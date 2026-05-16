@@ -13,7 +13,6 @@ const ALWAYS_KEEP = new Set([
 const HEAVY_KEY_PATTERNS: RegExp[] = [
   /Cards_/i,
   /^alala_cards_/i,
-  /^alala_custom_categories/i,
   /photo/i,
   /memories/i,
   /flashcard/i,

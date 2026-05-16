@@ -169,13 +169,34 @@
         <ion-icon name="chevron-forward-outline" class="option-arrow"></ion-icon>
       </div>
       
-      <div class="option-item option-item--delete-patient" (click)="deletePatient()">
+      <div
+        class="option-item option-item--delete-patient"
+        *ngIf="settingsPatientExitAction === 'deleteOwner'"
+        (click)="deletePatient()"
+        role="button"
+        tabindex="0">
         <div class="option-icon delete-patient">
           <ion-icon name="person-remove-outline"></ion-icon>
         </div>
         <div class="option-content">
-          <div class="option-title">Delete Patient</div>
-          <div class="option-subtitle">Permanently remove this patient</div>
+          <div class="option-title">Delete patient account</div>
+          <div class="option-subtitle">Permanent — only if you created this patient</div>
+        </div>
+        <ion-icon name="chevron-forward-outline" class="option-arrow"></ion-icon>
+      </div>
+
+      <div
+        class="option-item option-item--delete-patient"
+        *ngIf="settingsPatientExitAction === 'removeGrantee'"
+        (click)="removeGrantedPatientAccess()"
+        role="button"
+        tabindex="0">
+        <div class="option-icon delete-patient">
+          <ion-icon name="log-out-outline"></ion-icon>
+        </div>
+        <div class="option-content">
+          <div class="option-title">Remove access</div>
+          <div class="option-subtitle">Leave this patient’s shared access (does not delete their account)</div>
         </div>
         <ion-icon name="chevron-forward-outline" class="option-arrow"></ion-icon>
       </div>

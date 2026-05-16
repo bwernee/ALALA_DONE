@@ -1,4 +1,15 @@
 @import './theme/empty-state-illustrated.scss';
+@import './theme/android-compact.scss';
+@import './theme/flashcard-square-image.scss';
+@import './theme/flashcard-actions.scss';
+@import './theme/fullscreen-image-viewer.scss';
+@import './theme/game-quiz-layout.shared.scss';
+
+/* Stable text metrics across Safari, Chrome, and Android WebView (pairs with MainActivity#setTextZoom) */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 /*
  * Password fields use a custom Ionic eye button. Browsers also draw their own reveal
@@ -1605,6 +1616,8 @@ ion-modal.app-confirm-modal {
   --border-color: transparent;
   --box-shadow: none;
   --backdrop-opacity: 0.42;
+  /* Above ion-loading / save overlays on Android WebView */
+  z-index: 60000 !important;
 }
 
 ion-modal.app-confirm-modal::part(content) {

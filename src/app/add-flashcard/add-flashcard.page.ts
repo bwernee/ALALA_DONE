@@ -1,12 +1,14 @@
 import { trySaveFlashcardListToLocalStorage } from '../utils/flashcard-local-cache.util';
 import { extractFlashcardAudioFilename } from '../utils/flashcard-audio.util';
 import { cacheFlashcardAudioForCard } from '../utils/flashcard-audio-cache';
+import { withTimeout } from '../utils/async-timeout.util';
 import { Component, ViewChild, ElementRef, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
-import { Platform, ModalController, NavController, AlertController, ToastController, LoadingController } from '@ionic/angular';
+import { Platform, ModalController, NavController, AlertController, ToastController, LoadingController, ViewWillEnter } from '@ionic/angular';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MediaService } from '../services/media.service';
 import { FirebaseService } from '../services/firebase.service';
 import { ConfirmModalComponent } from '../shared/confirm-modal/confirm-modal.component';
+import { readPatientCategoriesFromStorage } from '../utils/patient-categories.util';
 
 
 import { Capacitor } from '@capacitor/core';
@@ -58,7 +60,7 @@ const FS_BASE64: any = ((): any => {
   styleUrls: ['./add-flashcard.page.scss'],
   standalone: false,
 })
-export class AddFlashcardPage implements OnInit {
+export class AddFlashcardPage implements OnInit, ViewWillEnter {
   name = '';
   image: string | null = null;
   audio: string | null = null;
@@ -140,23 +142,10 @@ export class AddFlashcardPage implements OnInit {
       return;
     }
 
-    this.customCategories = this.getAllCategories();
+    void this.bootstrapCategoriesAndDefaults(stateId, stateName, qpId, qpBuiltin);
 
     if (!this.isMemoryRecallPictureMode) {
-      this.defaultCategoryId = (stateId || qpId || null);
-      this.defaultCategoryName = stateName || null;
-
       this.fromCategoryMatch = this.route.snapshot.queryParamMap.get('from') === 'category-match';
-
-      if (this.defaultCategoryId && this.customCategories.some(c => c.id === this.defaultCategoryId)) {
-        this.activeTarget = 'custom';
-        this.selectedCustomCategoryId = this.defaultCategoryId;
-        console.log(' Set to custom category:', this.defaultCategoryId, this.customCategories.find(c => c.id === this.defaultCategoryId)?.name);
-      } else if (qpBuiltin && ['people','objects','places'].includes(qpBuiltin)) {
-        this.activeTarget = 'builtin';
-        this.category = qpBuiltin as BuiltinCat;
-        console.log(' Set to builtin category:', qpBuiltin);
-      }
 
       if (qpEditCardId || qpEditLabel) {
         this.isEditMode = true;
@@ -177,23 +166,97 @@ export class AddFlashcardPage implements OnInit {
           this.loadExistingCardData();
         }
       }
-
-      this.setupCategorySelectOptions();
     } else if (this.memoryRecallEditPictureId) {
       this.isEditMode = true;
       void this.loadMemoryRecallPictureForEdit();
     }
   }
 
+  ionViewWillEnter(): void {
+    if (this.isMemoryRecallPictureMode) return;
+    const qpId = this.route.snapshot.queryParamMap.get('defaultCategoryId') || undefined;
+    const qpBuiltin = this.route.snapshot.queryParamMap.get('defaultCategory') || undefined;
+    if (!qpId && !qpBuiltin) {
+      void this.refreshCategoriesFromSource().then(() => {
+        this.setupCategorySelectOptions();
+        this.cdr.markForCheck();
+      });
+      return;
+    }
+    const navState = (history.state || {}) as { defaultCategoryId?: string; defaultCategoryName?: string };
+    void this.bootstrapCategoriesAndDefaults(
+      navState.defaultCategoryId,
+      navState.defaultCategoryName,
+      qpId,
+      qpBuiltin
+    );
+  }
+
+  private async bootstrapCategoriesAndDefaults(
+    stateId?: string,
+    stateName?: string,
+    qpId?: string,
+    qpBuiltin?: string
+  ): Promise<void> {
+    await this.refreshCategoriesFromSource();
+
+    if (this.isMemoryRecallPictureMode) return;
+
+    this.defaultCategoryId = stateId || qpId || this.defaultCategoryId || null;
+    this.defaultCategoryName = stateName || this.defaultCategoryName || null;
+
+    if (this.defaultCategoryId && this.customCategories.some(c => c.id === this.defaultCategoryId)) {
+      this.activeTarget = 'custom';
+      this.selectedCustomCategoryId = this.defaultCategoryId;
+    } else if (qpBuiltin && ['people', 'objects', 'places'].includes(qpBuiltin)) {
+      this.activeTarget = 'builtin';
+      this.category = qpBuiltin as BuiltinCat;
+      this.selectedCustomCategoryId = null;
+    }
+
+    this.setupCategorySelectOptions();
+    this.cdr.markForCheck();
+  }
+
+  private async refreshCategoriesFromSource(): Promise<void> {
+    try {
+      const fromFirebase = await this.firebaseService.refreshCustomCategoriesCache();
+      if (fromFirebase.length > 0) {
+        this.customCategories = fromFirebase as UserCategory[];
+        return;
+      }
+    } catch {
+      /* fall through to local cache */
+    }
+    this.customCategories = this.getAllCategories();
+  }
+
   ngOnDestroy() {
     try { clearInterval(this.recordingInterval); } catch {}
+    void this.dismissSavingLoading();
+    this.isSaving = false;
+    this.stopPreviewAudio();
   }
 
   ionViewWillLeave() {
+    void this.dismissSavingLoading();
+    this.stopPreviewAudio();
     // If the user leaves while recording (or dismisses the prompt), auto-stop and save up to current time.
     if (this.isRecording) {
       this.autoStopAndSaveRecording().catch(() => {});
     }
+  }
+
+  private stopPreviewAudio(): void {
+    try {
+      if (this.audioPlayer?.nativeElement) {
+        this.audioPlayer.nativeElement.pause();
+        this.audioPlayer.nativeElement.removeAttribute('src');
+      }
+    } catch {
+      /* noop */
+    }
+    this.isPlaying = false;
   }
 
   private readPatientMode(): boolean {
@@ -386,14 +449,7 @@ export class AddFlashcardPage implements OnInit {
 
   
   private getAllCategories(): UserCategory[] {
-    try {
-      const user = this.firebaseService.getCurrentUser();
-      const userSpecificKey = user ? `${CATEGORIES_KEY}_${user.uid}` : CATEGORIES_KEY;
-      const raw = localStorage.getItem(userSpecificKey);
-      return raw ? (JSON.parse(raw) as UserCategory[]) : [];
-    } catch {
-      return [];
-    }
+    return readPatientCategoriesFromStorage() as UserCategory[];
   }
 
   private cardsKeyFor(id: string): string {
@@ -1132,31 +1188,36 @@ export class AddFlashcardPage implements OnInit {
     }
   }
 
+  private async blobToDataUrl(blob: Blob): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result as string);
+      fr.onerror = () => reject(new Error('read blob'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
   private async ensurePersistentSrc(src: string | null, prefix: 'img' | 'aud', fallbackExt: string): Promise<string | null> {
     if (!src) return null;
 
-    // For images, always use DataUrl (base64) for reliable persistence across app restarts
-    if (prefix === 'img' && src.startsWith('data:image/')) {
-      // Re-encode and ensure it fits Firebase field size limits.
-      const shrunk = await this.shrinkDataUrl(src, 1280, 0.8);
-      return await this.compressImageForFirebase(shrunk);
+    // Images must be Firebase-safe data URLs — never store ephemeral capacitor/file URLs on Android.
+    if (prefix === 'img' && !src.startsWith('data:image/')) {
+      if (src.startsWith('blob:') || /^(https?:|capacitor:|file:)/i.test(src)) {
+        try {
+          const blob = await fetch(src).then((r) => r.blob());
+          const dataUrl = await this.blobToDataUrl(blob);
+          const shrunk = await this.shrinkDataUrl(dataUrl, 1280, 0.8);
+          return await this.compressImageForFirebase(shrunk);
+        } catch (e) {
+          console.warn('Could not convert remote/capacitor image to data URL', e);
+          return null;
+        }
+      }
     }
 
-    if (prefix === 'img' && src.startsWith('blob:')) {
-      try {
-        const blob = await fetch(src).then(r => r.blob());
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const fr = new FileReader();
-          fr.onload = () => resolve(fr.result as string);
-          fr.onerror = () => reject(new Error('read blob'));
-          fr.readAsDataURL(blob);
-        });
-        const shrunk = await this.shrinkDataUrl(dataUrl, 1280, 0.8);
-        return await this.compressImageForFirebase(shrunk);
-      } catch (e) {
-        console.warn('Could not convert blob image to data URL', e);
-        return null;
-      }
+    if (prefix === 'img' && src.startsWith('data:image/')) {
+      const shrunk = await this.shrinkDataUrl(src, 1280, 0.8);
+      return await this.compressImageForFirebase(shrunk);
     }
 
     if (prefix === 'aud' && src.startsWith('blob:')) {
@@ -1181,7 +1242,19 @@ export class AddFlashcardPage implements OnInit {
       return await this.persistDataUrlToFilesystem(src, prefix, fallbackExt);
     }
 
-    // If already a persistent URL, keep it
+    if (prefix === 'aud' && /^(capacitor:|file:)/i.test(src)) {
+      try {
+        const blob = await fetch(src).then((r) => r.blob());
+        const dataUrl = await this.blobToDataUrl(blob);
+        return await this.persistDataUrlToFilesystem(dataUrl, prefix, fallbackExt);
+      } catch (e) {
+        console.warn('Could not persist capacitor/file audio', e);
+        return null;
+      }
+    }
+
+    if (prefix === 'img') return null;
+
     if (/^(https?:|capacitor:|file:)/i.test(src)) return src;
 
     return src;
@@ -1374,32 +1447,40 @@ export class AddFlashcardPage implements OnInit {
     }
 
     this.isSaving = true;
+    const IMAGE_PROCESS_MS = 90_000;
+    const AUDIO_PROCESS_MS = 120_000;
 
     try {
       await this.presentSavingLoading();
-      
+
       let imageSrc: string | null = null;
       if (this.image) {
         console.log(' Processing image...');
-        imageSrc = await this.ensurePersistentSrc(this.image, 'img', 'jpg');
+        imageSrc = await withTimeout(
+          this.ensurePersistentSrc(this.image, 'img', 'jpg'),
+          IMAGE_PROCESS_MS,
+          'Photo processing'
+        );
         console.log(' Image processed successfully');
       }
 
-      
       const audioSourceForCache = this.audio;
       let audioSrc: string | null = null;
+      let audioPath: string | null = null;
       if (this.audio) {
         console.log(' Processing audio...');
-        // IMPORTANT: never store base64/data: audio in Firestore.
-        // Base64 audio can easily exceed Firestore's 1MB document size limit
-        // and also blow up localStorage quota.
-        audioSrc = await this.ensurePersistentSrc(this.audio, 'aud', 'm4a');
+        audioSrc = await withTimeout(
+          this.ensurePersistentSrc(this.audio, 'aud', 'm4a'),
+          AUDIO_PROCESS_MS,
+          'Audio processing'
+        );
         if (!audioSrc) {
           await this.presentErrorToast(
             'Could not process the audio. Please record again or select a different audio file.'
           );
           return;
         }
+        audioPath = extractFlashcardAudioFilename(audioSrc);
         console.log(' Audio processed successfully');
       }
 
@@ -1407,7 +1488,6 @@ export class AddFlashcardPage implements OnInit {
       const structuredCategory =
         this.activeTarget === 'custom' ? 'custom-category' : this.category;
 
-      const audioPath = audioSrc ? extractFlashcardAudioFilename(audioSrc) : null;
       const flashcardData: any = {
         type: 'photo' as const,
         label: this.name.trim(),
@@ -1451,25 +1531,26 @@ export class AddFlashcardPage implements OnInit {
         console.log(' Flashcard saved to Firebase with ID:', cardId);
       }
 
-      if (cardId && audioSourceForCache) {
-        void cacheFlashcardAudioForCard(cardId, audioSourceForCache);
-      }
-
-      // Local storage persistence can be heavy (base64 JSON) and may freeze the UI on low-end devices.
-      // Do it in the background so the user sees success + navigation immediately.
-      queueMicrotask(() => {
-        this.saveToLocalStorage(imageSrc, audioSrc, cardId).catch(err => {
-          console.warn('Local storage save failed (non-fatal):', err);
-        });
-      });
-
-      this.dispatchFlashcardEvent(cardId, imageSrc, audioSrc);
-
-      // Ensure the blocking "Saving..." overlay is gone before showing the success modal.
       await this.dismissSavingLoading();
 
-      await this.presentFlashcardSavedModal();
-      await this.navigateBack(cardId);
+      try {
+        await this.saveToLocalStorage(imageSrc, audioSrc, cardId);
+      } catch (err) {
+        console.warn('Local storage save failed (non-fatal):', err);
+      }
+
+      if (cardId && audioSourceForCache) {
+        void cacheFlashcardAudioForCard(cardId, audioSourceForCache).catch((e) =>
+          console.warn('Audio cache failed (non-fatal):', e)
+        );
+      }
+
+      this.dispatchFlashcardEvent(cardId, imageSrc, audioSrc, audioPath);
+
+      const ok = await this.presentFlashcardSavedModal();
+      if (ok) {
+        await this.navigateBack(cardId);
+      }
 
     } catch (error) {
       console.error(' Save flashcard error:', error);
@@ -1695,7 +1776,12 @@ export class AddFlashcardPage implements OnInit {
     }
   }
 
-  private dispatchFlashcardEvent(cardId: string, imageSrc: string | null, audioSrc: string | null): void {
+  private dispatchFlashcardEvent(
+    cardId: string,
+    imageSrc: string | null,
+    audioSrc: string | null,
+    audioPath: string | null
+  ): void {
     try {
       const eventData = {
         kind: this.activeTarget === 'custom' ? 'custom' : 'builtin',
@@ -1703,9 +1789,11 @@ export class AddFlashcardPage implements OnInit {
         customCategoryId: this.activeTarget === 'custom' ? this.selectedCustomCategoryId : undefined,
         card: {
           id: cardId,
-          label: this.name,
+          label: this.name.trim(),
           image: imageSrc,
+          src: imageSrc,
           audio: audioSrc,
+          audioPath: audioPath || (audioSrc ? extractFlashcardAudioFilename(audioSrc) : null),
           duration: this.audio ? this.audioDuration : 0,
           createdAt: Date.now()
         }

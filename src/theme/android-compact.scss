@@ -1,0 +1,88 @@
+/**
+ * Tighter layouts on native Android WebView — match ionic serve density without oversized chrome.
+ */
+.plt-android,
+.plt-mobile {
+  ion-content {
+    --padding-top: 8px;
+    --padding-bottom: 8px;
+  }
+
+  ion-button {
+    font-size: 14px;
+  }
+
+  ion-loading {
+    --min-width: 200px;
+  }
+}
+
+.plt-android {
+  .game-home-screen .page-body {
+    padding-bottom: 56px;
+  }
+
+  .objects-grid,
+  .people-grid,
+  .places-grid {
+    row-gap: 10px;
+    max-width: min(100%, 420px);
+  }
+
+  .game-home-screen .image-container {
+    border-radius: 18px !important;
+  }
+
+  .name-tag {
+    font-size: 20px !important;
+  }
+
+  .option-button {
+    min-height: 72px !important;
+    font-size: 18px !important;
+    padding: 14px !important;
+  }
+
+  .game-quiz-screen .option-button {
+    min-height: 42px !important;
+    max-height: 48px !important;
+    font-size: 13px !important;
+    padding: 6px 10px !important;
+  }
+
+  .game-quiz-screen .option-button.skip-card {
+    min-height: 44px !important;
+    max-height: 48px !important;
+  }
+
+  .nav-choices-grid {
+    gap: 10px !important;
+  }
+
+  .mrc-content .panel--play .grid-study {
+    max-width: min(120px, 34vw) !important;
+  }
+
+  .mrc-content .btn-col {
+    flex-shrink: 0;
+    width: 100%;
+    padding-top: 4px;
+  }
+
+  app-add-flashcard {
+    .photo-frame-lavender {
+      max-width: min(88vw, 280px);
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .save-section .save-flashcard-btn {
+      height: 46px !important;
+    }
+
+    .audio-controls-lavender ion-button {
+      height: 40px !important;
+      font-size: 13px !important;
+    }
+  }
+}

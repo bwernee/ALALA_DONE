@@ -356,6 +356,346 @@ export class MediaService {
   }
 
   
+  /** Native upload picker — system file chooser for videos (ACTION_GET_CONTENT video/*). */
+  async pickVideoForUpload(maxSeconds = 60): Promise<File> {
+    if (!Capacitor.isNativePlatform()) {
+      throw new Error('WEB_UPLOAD_INPUT');
+    }
+    try {
+      try {
+        await FilePicker.requestPermissions();
+      } catch {
+        /* optional on some API levels */
+      }
+      const result = await FilePicker.pickFiles({
+        types: ['video/*'],
+        limit: 1
+      });
+      if (!result.files?.length) {
+        throw new Error('CANCELLED');
+      }
+      const picked = result.files[0];
+      this.assertValidNativePickedVideo(picked, maxSeconds);
+      return await this.pickedVideoToFile(picked);
+    } catch (error) {
+      if (this.isPickerCancelled(error)) {
+        throw new Error('CANCELLED');
+      }
+      console.error('Native video upload pick failed:', error);
+      if (error instanceof Error && /fetch/i.test(error.message)) {
+        throw new Error('Could not read the selected video. Please try another file.');
+      }
+      throw error;
+    }
+  }
+
+  /** Validate picked video metadata before reading the full file (duration limit, type, size). */
+  private assertValidNativePickedVideo(
+    picked: { mimeType?: string; name?: string; size?: number; duration?: number },
+    maxSeconds: number
+  ): void {
+    if (picked.size != null && picked.size <= 0) {
+      throw new Error('Selected video file is empty');
+    }
+    const mime = String(picked.mimeType ?? '').trim();
+    const name = String(picked.name ?? 'video.mp4').trim();
+    if (!this.isVideoMimeOrName(mime, name)) {
+      throw new Error('Please choose a valid video file.');
+    }
+    const dur = picked.duration;
+    if (dur != null && Number.isFinite(dur) && dur > maxSeconds + 0.05) {
+      throw new Error('VIDEO_TOO_LONG');
+    }
+  }
+
+  private isVideoMimeOrName(mime: string, name: string): boolean {
+    const type = mime.toLowerCase();
+    const n = name.toLowerCase();
+    if (type.startsWith('video/')) return true;
+    if (/\.(mp4|mov|3gp|3gpp|mkv|webm|m4v)$/i.test(n)) return true;
+    if (type === 'application/octet-stream' && n.length > 0) return true;
+    return !type && /\.(mp4|mov|3gp|3gpp|mkv|webm|m4v)$/i.test(n);
+  }
+
+  /** Opens the system camera app for video recording (Android / iOS WebView). */
+  async recordVideoWithDeviceCamera(_maxSeconds = 60): Promise<File> {
+    if (!Capacitor.isNativePlatform()) {
+      throw new Error('WEB_CAMERA_INPUT');
+    }
+    return new Promise((resolve, reject) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'video/mp4,video/*';
+      input.setAttribute('capture', 'camcorder');
+      input.style.position = 'fixed';
+      input.style.left = '-9999px';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+
+      let settled = false;
+      const finish = (cb: () => void) => {
+        if (settled) return;
+        settled = true;
+        try {
+          document.body.removeChild(input);
+        } catch {
+          /* ignore */
+        }
+        cb();
+      };
+
+      input.addEventListener(
+        'change',
+        () => {
+          const file = input.files?.[0];
+          if (!file) {
+            finish(() => reject(new Error('CANCELLED')));
+            return;
+          }
+          finish(() => resolve(file));
+        },
+        { once: true }
+      );
+
+      try {
+        input.click();
+      } catch (err) {
+        finish(() => reject(err));
+      }
+    });
+  }
+
+  private async pickedVideoToFile(f: unknown): Promise<File> {
+    if (!f || typeof f !== 'object') {
+      throw new Error('Invalid video file selected');
+    }
+    const pick = f as {
+      blob?: Blob;
+      data?: string;
+      mimeType?: unknown;
+      mime?: unknown;
+      name?: unknown;
+      fileName?: unknown;
+      path?: unknown;
+    };
+    const mime = String(pick.mimeType ?? pick.mime ?? 'video/mp4');
+    const name = String(pick.name ?? pick.fileName ?? 'video.mp4');
+    const path = pick.path != null ? String(pick.path).trim() : '';
+
+    if (!this.isVideoMimeOrName(mime, name)) {
+      throw new Error('Please choose a valid video file.');
+    }
+    if (!path && !(pick.blob instanceof Blob) && !pick.data) {
+      throw new Error('Invalid video file path');
+    }
+
+    if (pick.blob instanceof Blob) {
+      return new File([pick.blob], name, { type: mime || pick.blob.type || 'video/mp4' });
+    }
+    if (pick.data) {
+      const raw = String(pick.data);
+      const dataUrl = raw.startsWith('data:') ? raw : `data:${mime};base64,${raw}`;
+      const blob = await this.dataUrlToBlob(dataUrl);
+      return new File([blob], name, { type: mime || blob.type || 'video/mp4' });
+    }
+    if (path) {
+      const size =
+        typeof (pick as { size?: number }).size === 'number'
+          ? (pick as { size?: number }).size
+          : undefined;
+      const blob = await this.readNativeVideoBlob(path, name, mime, size);
+      if (!blob || blob.size <= 0) {
+        throw new Error('Selected video file is empty');
+      }
+      const outMime =
+        mime && mime !== 'application/octet-stream'
+          ? mime
+          : blob.type && blob.type !== 'application/octet-stream'
+            ? blob.type
+            : 'video/mp4';
+      return new File([blob], name, { type: outMime });
+    }
+    throw new Error('Unsupported video from picker');
+  }
+
+  /**
+   * Read an uploaded/picked video on native. Android often returns content:// — WebView fetch fails;
+   * copy into app cache via native ContentResolver, then read from cache.
+   */
+  private async readNativeVideoBlob(
+    path: string,
+    fileName: string,
+    mime: string,
+    fileSize?: number
+  ): Promise<Blob> {
+    const raw = String(path).trim();
+    if (!raw) {
+      throw new Error('Invalid video file path');
+    }
+
+    const needsCacheCopy =
+      raw.startsWith('content://') || Capacitor.getPlatform() === 'android';
+
+    if (needsCacheCopy) {
+      try {
+        const blob = await this.readNativeVideoViaCacheCopy(raw, fileName, mime);
+        if (blob.size > 0) return blob;
+      } catch (err) {
+        console.warn('Gallery video cache copy read failed:', err);
+      }
+    }
+
+    try {
+      const blob = await this.fetchPathAsBlob(raw);
+      if (blob.size > 0) return blob;
+    } catch (err) {
+      console.warn('Uploaded video direct fetch failed:', err);
+    }
+
+    if (!needsCacheCopy) {
+      try {
+        const blob = await this.readNativeVideoViaCacheCopy(raw, fileName, mime);
+        if (blob.size > 0) return blob;
+      } catch (err) {
+        console.warn('Uploaded video cache copy fallback failed:', err);
+      }
+    }
+
+    const maxFilesystemBytes = 25 * 1024 * 1024;
+    if (fileSize != null && fileSize > 0 && fileSize <= maxFilesystemBytes) {
+      try {
+        const blob = await this.readNativeVideoViaCacheCopy(raw, fileName, mime, true);
+        if (blob.size > 0) return blob;
+      } catch (err) {
+        console.warn('Uploaded video Filesystem read failed:', err);
+      }
+    }
+
+    throw new Error('Could not read the selected video. Please try another file.');
+  }
+
+  /** Copy content:// (or file) into cache, then load as Blob for upload/preview. */
+  private async readNativeVideoViaCacheCopy(
+    sourcePath: string,
+    fileName: string,
+    mime: string,
+    forceFilesystemRead = false
+  ): Promise<Blob> {
+    const safe = (fileName || 'video.mp4').replace(/[^\w.\-]+/g, '_').slice(0, 80);
+    const cacheRel = `video_picks/pick_${Date.now()}_${safe}`;
+
+    try {
+      await Filesystem.mkdir({
+        path: 'video_picks',
+        directory: Directory.Cache,
+        recursive: true
+      });
+    } catch {
+      /* directory may already exist */
+    }
+
+    const { uri: destUri } = await Filesystem.getUri({
+      path: cacheRel,
+      directory: Directory.Cache
+    });
+
+    const copyTargets = [destUri];
+    if (destUri.startsWith('file://')) {
+      copyTargets.push(destUri.replace(/^file:\/\//, ''));
+    }
+
+    let copied = false;
+    let lastCopyErr: unknown;
+    for (const to of copyTargets) {
+      try {
+        await FilePicker.copyFile({ from: sourcePath, to, overwrite: true });
+        copied = true;
+        break;
+      } catch (err) {
+        lastCopyErr = err;
+      }
+    }
+    if (!copied) {
+      throw lastCopyErr instanceof Error
+        ? lastCopyErr
+        : new Error('Could not copy the selected video');
+    }
+
+    if (forceFilesystemRead) {
+      const read = await Filesystem.readFile({ path: cacheRel, directory: Directory.Cache });
+      return this.base64StringToBlob(String(read.data), mime);
+    }
+
+    try {
+      const { uri } = await Filesystem.getUri({ path: cacheRel, directory: Directory.Cache });
+      const webSrc = Capacitor.convertFileSrc(uri);
+      const res = await fetch(webSrc);
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) return blob;
+      }
+    } catch (err) {
+      console.warn('fetch cache video failed:', err);
+    }
+
+    const read = await Filesystem.readFile({ path: cacheRel, directory: Directory.Cache });
+    const blob = this.base64StringToBlob(String(read.data), mime);
+    if (blob.size <= 0) {
+      throw new Error('Selected video file is empty');
+    }
+    return blob;
+  }
+
+  private async fetchPathAsBlob(path: string): Promise<Blob> {
+    const raw = String(path).trim();
+    const candidates: string[] = [];
+    if (raw.startsWith('content://') || raw.startsWith('http://') || raw.startsWith('https://')) {
+      candidates.push(raw);
+    } else if (raw.startsWith('file://')) {
+      candidates.push(raw, Capacitor.convertFileSrc(raw));
+    } else {
+      candidates.push(Capacitor.convertFileSrc(raw), `file://${raw.replace(/^\/+/, '')}`);
+    }
+
+    let lastError: unknown;
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const blob = await res.blob();
+        if (blob.size > 0) return blob;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Could not read the selected video file');
+  }
+
+  private base64StringToBlob(b64: string, mime: string): Blob {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime || 'video/mp4' });
+  }
+
+  private pickerErrorMessage(error: unknown): string {
+    if (error == null) return '';
+    if (typeof error === 'string') return error.toLowerCase();
+    const msg = (error as { message?: unknown })?.message;
+    if (typeof msg === 'string') return msg.toLowerCase();
+    return String(error).toLowerCase();
+  }
+
+  private isPickerCancelled(error: unknown): boolean {
+    const msg = this.pickerErrorMessage(error);
+    return msg.includes('cancel') || msg.includes('canceled');
+  }
+
   async pickVideoFile(): Promise<{ url: string; base64?: string; mimeType: string; fileName?: string }> {
     try {
       const result = await FilePicker.pickFiles({ 

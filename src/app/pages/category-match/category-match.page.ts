@@ -19,6 +19,7 @@ import { FirebaseService } from '../../services/firebase.service';
 import { ProgressPage } from '../progress/progress.page';
 import { AlertController, ModalController, Platform } from '@ionic/angular';
 import { ConfirmService } from '../../services/confirm.service';
+import { PatientModeService } from '../../services/patient-mode.service';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPE DEFINITIONS
@@ -158,6 +159,8 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
   
   /** Whether to show the game-complete modal */
   showGameComplete = false;
+
+  fullscreenImageOpen = false;
   
   /** Flag to complete the game after showing the result */
   private shouldCompleteAfterResult = false;
@@ -217,7 +220,8 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
     private alertCtrl: AlertController,
     private modalCtrl: ModalController,
     private platform: Platform,
-    private confirmService: ConfirmService
+    private confirmService: ConfirmService,
+    private patientModeService: PatientModeService
   ) {}
   
   private hwBackSub?: { unsubscribe: () => void };
@@ -299,22 +303,9 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
   // PATIENT MODE
   // ═══════════════════════════════════════════════════════════════════════════════
 
-  /** Toggle patient mode on/off */
-  togglePatientMode() {
-    this.isPatientMode = !this.isPatientMode;
-    try { 
-      localStorage.setItem('patientMode', JSON.stringify(this.isPatientMode)); 
-    } catch {}
-  }
-
-  /** Load patient mode from local storage */
+  /** Load patient mode (set via bottom nav + confirmation on Home / Settings / Profile / Progress). */
   private loadPatientModeFromStorage() {
-    try {
-      const raw = localStorage.getItem('patientMode');
-      this.isPatientMode = raw ? JSON.parse(raw) : false;
-    } catch { 
-      this.isPatientMode = false; 
-    }
+    this.isPatientMode = this.patientModeService.isPatientModeEnabled();
   }
 
   /** Load user categories from local storage */
@@ -989,6 +980,16 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
   /** Get the image source for the card */
   imgSrc(card: GameCard | null): string {
     return card?.image || '';
+  }
+
+  openFullscreenImage(): void {
+    if (this.currentCard && this.imgSrc(this.currentCard)) {
+      this.fullscreenImageOpen = true;
+    }
+  }
+
+  closeFullscreenImage(): void {
+    this.fullscreenImageOpen = false;
   }
 
   /** Fisher-Yates shuffle algorithm */

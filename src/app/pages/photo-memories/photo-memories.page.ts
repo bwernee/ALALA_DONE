@@ -1,6 +1,6 @@
 import { Component, OnDestroy, OnInit, ChangeDetectorRef, NgZone, ViewChild, ElementRef } from '@angular/core';
 import { AlertController, LoadingController } from '@ionic/angular';
-import { withDeletingSpinner } from '../../utils/delete-loading.util';
+import { withDeletingSpinner, withSavingSpinner } from '../../utils/delete-loading.util';
 import { Router } from '@angular/router';
 import { FirebaseService } from '../../services/firebase.service';
 import { Location } from '@angular/common';
@@ -61,7 +61,6 @@ interface PhotoAlbumChip {
   count: number;
 }
 
-const CATEGORIES_KEY = 'alala_custom_categories_v1';
 const CARDS_PREFIX   = 'alala_cards_';
 
 @Component({
@@ -102,13 +101,6 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   @ViewChild('editImageInput') editImageInput!: ElementRef<HTMLInputElement>;
 
   
-  private touchStartX = 0;
-  private touchStartY = 0;
-  private minSwipeDistance = 50;
-  swipeOffset = 0;
-  private isDragging = false;
-
-  
   private isDeleting = false;
   private deletedCardIds = new Set<string>(); 
 
@@ -128,6 +120,23 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     this.isPatientMode = (v === true || v === 'true');
   };
 
+  private onCategoriesUpdated = () => {
+    void this.onCategoriesChanged();
+  };
+
+  private onCategoryDeleted = (e: Event) => {
+    const categoryId = (e as CustomEvent<{ categoryId?: string }>).detail?.categoryId;
+    if (!categoryId) return;
+    this.cards = this.cards.filter(
+      (c) => !(c.category === 'custom-category' && c.categoryId === categoryId)
+    );
+    void this.onCategoriesChanged();
+  };
+
+  private onPatientScopeChanged = () => {
+    void this.loadAll();
+  };
+
   async ngOnInit(): Promise<void> {
     this.isPatientMode = localStorage.getItem('patientMode') === 'true';
     await this.loadAll();
@@ -140,6 +149,9 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     window.addEventListener('flashcard-added', this.onFlashcardAdded as any);
     
     window.addEventListener('flashcard-deleted', this.onFlashcardDeleted as any);
+    window.addEventListener('categories-updated', this.onCategoriesUpdated as any);
+    window.addEventListener('category-deleted', this.onCategoryDeleted as any);
+    window.addEventListener('patient-scope-changed', this.onPatientScopeChanged as any);
     
     
     
@@ -161,7 +173,10 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     window.removeEventListener('patientMode-changed', this.onPatientModeChange as any);
     window.removeEventListener('flashcard-added', this.onFlashcardAdded as any);
     window.removeEventListener('flashcard-deleted', this.onFlashcardDeleted as any);
-    
+    window.removeEventListener('categories-updated', this.onCategoriesUpdated as any);
+    window.removeEventListener('category-deleted', this.onCategoryDeleted as any);
+    window.removeEventListener('patient-scope-changed', this.onPatientScopeChanged as any);
+    document.body.classList.remove('photo-memories-viewer-open');
   }
 
   
@@ -199,10 +214,17 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
       if (count > 0) out.push({ id: b.id, title: b.title, count });
     }
     const customMap = new Map<string, string>();
+    for (const cat of this.customCategories) {
+      if (cat.id && cat.name) customMap.set(cat.id, cat.name);
+    }
     for (const c of this.cards) {
       if (c.category === 'custom-category' && c.categoryId) {
-        const label = (c.categoryName || 'Custom').trim() || 'Custom';
-        customMap.set(c.categoryId, label);
+        const fromStore = customMap.get(c.categoryId);
+        const fromCard = (c.categoryName || '').trim();
+        const label =
+          fromStore ||
+          (fromCard && fromCard !== 'custom-category' ? fromCard : '');
+        if (label) customMap.set(c.categoryId, label);
       }
     }
     const sortedCustom = [...customMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
@@ -229,21 +251,19 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
       const filtered = firebaseCards.filter((card) => !!card.image && !!card.label);
       filtered.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-      // Load custom categories to get names
+      await this.loadCustomCategories();
+      const validCustomIds = new Set(this.customCategories.map((cat) => cat.id));
       const customCategoriesMap = new Map<string, string>();
-      try {
-        const user = this.firebaseService.getCurrentUser();
-        const userSpecificKey = user ? `${CATEGORIES_KEY}_${user.uid}` : CATEGORIES_KEY;
-        const raw = localStorage.getItem(userSpecificKey);
-        if (raw) {
-          const categories = JSON.parse(raw) as Array<{ id: string; name: string }>;
-          categories.forEach(cat => customCategoriesMap.set(cat.id, cat.name));
-        }
-      } catch (e) {
-        console.warn('Failed to load custom categories:', e);
-      }
+      this.customCategories.forEach((cat) => customCategoriesMap.set(cat.id, cat.name));
 
-      this.cards = filtered.map((c) => {
+      const visible = filtered.filter((c) => {
+        if (c.category === 'custom-category' && (c as { categoryId?: string }).categoryId) {
+          return validCustomIds.has((c as { categoryId?: string }).categoryId!);
+        }
+        return true;
+      });
+
+      this.cards = visible.map((c) => {
         let categoryName = c.category;
         
         // If it's a custom category, look up the actual name
@@ -251,6 +271,8 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
           const customName = customCategoriesMap.get((c as any).categoryId);
           if (customName) {
             categoryName = customName;
+          } else if (categoryName === 'custom-category') {
+            categoryName = '';
           }
         }
 
@@ -429,9 +451,11 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
 
   
-  private async toast(message: string, color: 'success' | 'warning' | 'danger' | 'primary' = 'primary') {
-    void color;
-    await this.confirmService.notify(message);
+  private async notifyUser(
+    message: string,
+    title: 'Saved' | 'Deleted' | "Couldn't save" | "Couldn't delete" | 'Please check' = 'Saved'
+  ): Promise<void> {
+    await this.confirmService.notify(message, title);
   }
 
   
@@ -520,12 +544,30 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   
 
   
+  get viewerTitle(): string {
+    const label = this.selectedCard?.label?.trim();
+    return label || 'Photo memory';
+  }
+
+  get canViewerGoPrev(): boolean {
+    return this.showDetailModal && this.selectedIndex > 0;
+  }
+
+  get canViewerGoNext(): boolean {
+    return (
+      this.showDetailModal &&
+      this.selectedIndex >= 0 &&
+      this.selectedIndex < this.detailContextCards.length - 1
+    );
+  }
+
   openDetailView(card: UnifiedCard, index: number) {
     this.detailContextCards = [...this.galleryCards];
     const i = this.detailContextCards.findIndex(c => c.id === card.id);
     this.selectedIndex = i >= 0 ? i : index;
     this.selectedCard = this.detailContextCards[this.selectedIndex] ?? card;
     this.showDetailModal = true;
+    document.body.classList.add('photo-memories-viewer-open');
   }
 
   closeDetailView() {
@@ -533,78 +575,21 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     this.selectedCard = null;
     this.selectedIndex = -1;
     this.detailContextCards = [];
+    document.body.classList.remove('photo-memories-viewer-open');
   }
 
-  nextImage() {
-    if (this.selectedIndex < this.detailContextCards.length - 1) {
-      this.selectedIndex++;
-      this.selectedCard = this.detailContextCards[this.selectedIndex];
-    }
+  nextImage(): void {
+    if (!this.canViewerGoNext) return;
+    this.selectedIndex++;
+    this.selectedCard = this.detailContextCards[this.selectedIndex];
+    this.cdr.detectChanges();
   }
 
-  prevImage() {
-    if (this.selectedIndex > 0) {
-      this.selectedIndex--;
-      this.selectedCard = this.detailContextCards[this.selectedIndex];
-    }
-  }
-
-  
-  onTouchStart(event: TouchEvent) {
-    this.touchStartX = event.touches[0].clientX;
-    this.touchStartY = event.touches[0].clientY;
-    this.isDragging = true;
-  }
-
-  onTouchEnd(event: TouchEvent) {
-    this.isDragging = false;
-    
-    const touchEndX = event.changedTouches[0].clientX;
-    const touchEndY = event.changedTouches[0].clientY;
-    
-    const deltaX = touchEndX - this.touchStartX;
-    const deltaY = touchEndY - this.touchStartY;
-    
-    
-    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > this.minSwipeDistance) {
-      if (deltaX > 0) {
-        
-        this.prevImage();
-      } else {
-        
-        this.nextImage();
-      }
-    }
-  }
-
-  
-  onSwipeLeft() {
-    
-    this.swipeOffset -= 100;
-    if (this.swipeOffset < -200) {
-      this.swipeOffset = -200; 
-    }
-  }
-
-  onSwipeRight() {
-    
-    this.swipeOffset += 100;
-    if (this.swipeOffset > 0) {
-      this.swipeOffset = 0; 
-    }
-  }
-
-  onTouchMove(event: TouchEvent) {
-    if (!this.isDragging) return;
-    
-    const touchX = event.touches[0].clientX;
-    const deltaX = touchX - this.touchStartX;
-    
-    
-    this.swipeOffset = deltaX * 0.5;
-    
-    
-    event.preventDefault();
+  prevImage(): void {
+    if (!this.canViewerGoPrev) return;
+    this.selectedIndex--;
+    this.selectedCard = this.detailContextCards[this.selectedIndex];
+    this.cdr.detectChanges();
   }
 
   
@@ -630,12 +615,19 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   }
 
   editCard(card: UnifiedCard) {
+    this.closeDetailView();
     this.cardBeingEdited = card;
     this.editCardLabel = card.label || '';
     this.editCardImage = card.image || '';
     this.editCardCategory = this.getCardCategoryValue(card);
-    this.loadCustomCategories();
-    this.showEditModal = true;
+    void this.loadCustomCategories().then(() => {
+      this.ngZone.run(() => {
+        setTimeout(() => {
+          this.showEditModal = true;
+          this.cdr.detectChanges();
+        }, 80);
+      });
+    });
   }
 
   private getCardCategoryValue(card: UnifiedCard): string {
@@ -648,15 +640,43 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     return card.category as string;
   }
 
-  private loadCustomCategories() {
+  private async loadCustomCategories(): Promise<void> {
     try {
-      const user = this.firebaseService.getCurrentUser();
-      const userSpecificKey = user ? `${CATEGORIES_KEY}_${user.uid}` : CATEGORIES_KEY;
-      const stored = localStorage.getItem(userSpecificKey);
-      this.customCategories = stored ? JSON.parse(stored) : [];
+      const fromFirebase = await this.firebaseService.refreshCustomCategoriesCache();
+      this.customCategories = fromFirebase.map((c) => ({ id: c.id, name: c.name }));
     } catch {
       this.customCategories = [];
     }
+  }
+
+  private async onCategoriesChanged(): Promise<void> {
+    await this.loadCustomCategories();
+    const validCustomIds = new Set(this.customCategories.map((c) => c.id));
+    const map = new Map(this.customCategories.map((c) => [c.id, c.name]));
+
+    this.cards = this.cards.filter((card) => {
+      if (card.category === 'custom-category' && card.categoryId) {
+        return validCustomIds.has(card.categoryId);
+      }
+      return true;
+    });
+
+    for (const card of this.cards) {
+      if (card.category === 'custom-category' && card.categoryId) {
+        const name = map.get(card.categoryId);
+        if (name) card.categoryName = name;
+      }
+    }
+
+    if (
+      this.selectedAlbumId.startsWith('custom:') &&
+      !validCustomIds.has(this.selectedAlbumId.slice('custom:'.length))
+    ) {
+      this.selectedAlbumId = 'all';
+    }
+
+    this.rebuildPhotoAlbums();
+    this.cdr.detectChanges();
   }
 
   closeEditModal() {
@@ -684,63 +704,122 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     }
   }
 
+  private resolveStorageBucket(categoryValue: string): { bucket: string; categoryId?: string } {
+    if (['people', 'places', 'objects'].includes(categoryValue)) {
+      return { bucket: categoryValue };
+    }
+    return { bucket: 'custom-category', categoryId: categoryValue };
+  }
+
+  private resolveCardStorageBucket(card: UnifiedCard): { bucket: string; categoryId?: string } {
+    if (card.category === 'custom-category' && card.categoryId) {
+      return { bucket: 'custom-category', categoryId: card.categoryId };
+    }
+    if (['people', 'places', 'objects'].includes(card.category as string)) {
+      return { bucket: card.category as string };
+    }
+    return this.resolveStorageBucket(this.getCardCategoryValue(card));
+  }
+
   async saveCardEdit() {
     if (!this.cardBeingEdited) return;
 
+    const label = (this.editCardLabel || '').trim();
+    if (!label) {
+      await this.notifyUser('Please enter a name before saving.', 'Please check');
+      return;
+    }
+
+    const ok = await this.confirmService.confirm({
+      title: 'Save changes?',
+      message: 'Save your changes to this photo memory?',
+      confirmText: 'Save',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
+
+    const card = this.cardBeingEdited;
+    const src = this.editCardImage || card.image;
+    const oldLoc = this.resolveCardStorageBucket(card);
+    const newLoc = this.resolveStorageBucket(this.editCardCategory);
+    const cardId = card.origin.kind === 'firebase' ? card.origin.id : card.id;
+
     try {
-      const updates: any = {
-        label: this.editCardLabel,
-        image: this.editCardImage,
-        category: this.editCardCategory
-      };
+      await withSavingSpinner(this.loadingCtrl, async () => {
+        const payload: Record<string, unknown> = { label, src };
+        if (newLoc.bucket === 'custom-category' && newLoc.categoryId) {
+          payload['categoryId'] = newLoc.categoryId;
+        }
 
-      // Update local card object
-      this.cardBeingEdited.label = this.editCardLabel;
-      this.cardBeingEdited.image = this.editCardImage;
+        const sameBucket =
+          oldLoc.bucket === newLoc.bucket && oldLoc.categoryId === newLoc.categoryId;
 
-      // Determine if category changed
-      const isBuiltinCategory = ['people', 'places', 'objects'].includes(this.editCardCategory);
-      const oldCategory = this.cardBeingEdited.category;
-      const categoryChanged = oldCategory !== this.editCardCategory;
-
-      if (isBuiltinCategory) {
-        this.cardBeingEdited.category = this.editCardCategory as Category;
-      }
-
-      // Update in Firebase if it's a firebase card
-      if (this.cardBeingEdited.origin.kind === 'firebase') {
-        await this.firebaseService.updateFlashcard(this.cardBeingEdited.origin.id, updates);
-      } else if (this.cardBeingEdited.origin.kind === 'builtin') {
-        // Update in localStorage for builtin cards
-        const storageKey = `${this.cardBeingEdited.origin.key}_${this.firebaseService.getCurrentUser()?.uid || 'anon'}`;
-        const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        const cardIndex = existing.findIndex((item: any) => item.id === this.cardBeingEdited!.id);
-        if (cardIndex !== -1) {
-          existing[cardIndex].label = this.editCardLabel;
-          existing[cardIndex].image = this.editCardImage;
-          if (categoryChanged && isBuiltinCategory) {
-            existing[cardIndex].category = this.editCardCategory;
+        if (card.origin.kind === 'firebase') {
+          if (sameBucket) {
+            await this.firebaseService.updateStructuredFlashcard(cardId, oldLoc.bucket, payload);
+          } else {
+            await this.firebaseService.deleteFlashcard(cardId, oldLoc.bucket);
+            await this.firebaseService.setStructuredFlashcard(cardId, newLoc.bucket, {
+              label,
+              src,
+              createdAt: card.createdAt ?? Date.now(),
+              ...(newLoc.categoryId ? { categoryId: newLoc.categoryId } : {}),
+            });
           }
-          localStorage.setItem(storageKey, JSON.stringify(existing));
+        } else if (card.origin.kind === 'builtin') {
+          const storageKey = `${card.origin.key}_${this.firebaseService.getCurrentUser()?.uid || 'anon'}`;
+          const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
+          const cardIndex = existing.findIndex((item: any) => item.id === card.id);
+          if (cardIndex !== -1) {
+            existing[cardIndex].label = label;
+            existing[cardIndex].image = src;
+            if (['people', 'places', 'objects'].includes(this.editCardCategory)) {
+              existing[cardIndex].category = this.editCardCategory;
+            }
+            localStorage.setItem(storageKey, JSON.stringify(existing));
+          }
         }
-      }
 
-      // Update the selected card if it's the same
-      if (this.selectedCard && this.selectedCard.id === this.cardBeingEdited.id) {
-        this.selectedCard.label = this.editCardLabel;
-        this.selectedCard.image = this.editCardImage;
-        if (isBuiltinCategory) {
-          this.selectedCard.category = this.editCardCategory as Category;
+        card.label = label;
+        card.image = src;
+        if (newLoc.bucket === 'custom-category') {
+          card.category = 'custom-category';
+          card.categoryId = newLoc.categoryId;
+          const customName = this.customCategories.find(c => c.id === newLoc.categoryId)?.name;
+          if (customName) card.categoryName = customName;
+        } else {
+          card.category = newLoc.bucket as Category;
+          card.categoryId = undefined;
+          card.categoryName = newLoc.bucket;
         }
-      }
 
-      this.cdr.detectChanges();
-      this.rebuildPhotoAlbums();
-      await this.toast('Memory updated successfully', 'success');
-      this.closeEditModal();
+        if (this.selectedCard && this.selectedCard.id === card.id) {
+          this.selectedCard.label = label;
+          this.selectedCard.image = src;
+          this.selectedCard.category = card.category;
+          this.selectedCard.categoryId = card.categoryId;
+          this.selectedCard.categoryName = card.categoryName;
+        }
+
+        this.cdr.detectChanges();
+        this.rebuildPhotoAlbums();
+        this.closeEditModal();
+
+        try {
+          window.dispatchEvent(
+            new CustomEvent('flashcard-updated', {
+              detail: { cardId, category: newLoc.bucket, updates: payload },
+            })
+          );
+        } catch {
+          /* ignore */
+        }
+      });
+
+      await this.notifyUser('Your photo memory was saved.', 'Saved');
     } catch (err) {
       console.error('Failed to update card:', err);
-      await this.toast('Failed to update memory', 'danger');
+      await this.notifyUser('Could not save this photo memory. Please try again.', "Couldn't save");
     }
   }
   
@@ -777,10 +856,6 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
     await this.performDelete(selectedCardsList);
   }
 
-  private async presentToast(message: string, _color: 'success' | 'warning' | 'danger' | 'primary' = 'primary') {
-    await this.confirmService.notify(message);
-  }
-
   private async performDelete(cardsToDelete: UnifiedCard[]) {
     const cardsToDeleteIds = cardsToDelete.map(card => card.id);
     cardsToDeleteIds.forEach(id => this.deletedCardIds.add(id));
@@ -811,14 +886,19 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
         this.clearCache();
       });
 
-      await this.toast(`Deleted ${cardsToDelete.length} memories`, 'success');
+      const count = cardsToDelete.length;
+      const deleteMessage =
+        count === 1
+          ? 'This photo memory was removed.'
+          : `${count} photo memories were removed.`;
+      await this.notifyUser(deleteMessage, 'Deleted');
 
       setTimeout(() => {
         cardsToDeleteIds.forEach(id => this.deletedCardIds.delete(id));
       }, 60000);
     } catch (error) {
       console.error(' Error deleting memories:', error);
-      await this.toast('Error deleting memories', 'danger');
+      await this.notifyUser('Could not delete these photo memories. Please try again.', "Couldn't delete");
       cardsToDeleteIds.forEach(id => this.deletedCardIds.delete(id));
     } finally {
       this.isDeleting = false;

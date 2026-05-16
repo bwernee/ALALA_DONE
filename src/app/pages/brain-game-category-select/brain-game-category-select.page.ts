@@ -21,7 +21,6 @@ interface CustomCategory {
 export class BrainGameCategorySelectPage implements OnInit, ViewWillEnter {
   gameKey: 'name-that-memory' | 'category-match' = 'name-that-memory';
   pageTitle = '';
-  subtitle = '';
   counts: { people: number; places: number; objects: number; custom: Record<string, number> } = {
     people: 0,
     places: 0,
@@ -81,7 +80,6 @@ export class BrainGameCategorySelectPage implements OnInit, ViewWillEnter {
 
     // Only Name That Memory reaches here (Category Match returns above)
     this.pageTitle = 'Name That Memory';
-    this.subtitle = 'Choose a category';
     this.loadUserCategories();
     void this.refreshCounts();
   }

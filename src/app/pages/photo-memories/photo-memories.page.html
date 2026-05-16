@@ -121,50 +121,41 @@
 </ion-content>
 
 
-<div class="detail-overlay" *ngIf="showDetailModal" (click)="closeDetailView()">
-  <button class="nav-btn prev-btn" (click)="prevImage(); $event.stopPropagation()" *ngIf="detailContextCards.length > 1">
-    <ion-icon name="chevron-back"></ion-icon>
-  </button>
-
-  <div class="detail-card" (click)="$event.stopPropagation()"
-       (swipeleft)="nextImage()" 
-       (swiperight)="prevImage()"
-       (touchstart)="onTouchStart($event)"
-       (touchmove)="onTouchMove($event)"
-       (touchend)="onTouchEnd($event)">
-    
-    <button class="close-btn" (click)="closeDetailView()">
-      <ion-icon name="close"></ion-icon>
-    </button>
-    
-    <h3 class="card-title">{{ selectedCard?.label || 'Memory' }}</h3>
-    
-    <div class="image-container">
-      <img [src]="imgSrc(selectedCard)" [alt]="selectedCard.label || 'Memory'" class="card-image" *ngIf="selectedCard" />
-    </div>
-    
-    <div class="card-info" *ngIf="selectedCard">
-      <span class="info-label">Category:</span>
-      <span class="info-value">{{ selectedCard.categoryName || selectedCard.category | titlecase }}</span>
-    </div>
-    
-    <div class="card-actions" *ngIf="!isPatientMode">
-      <button type="button" class="action-btn edit-btn" (click)="editCard(selectedCard!)">
-        <ion-icon name="create-outline"></ion-icon>
-        Edit
-      </button>
-      <button type="button" class="action-btn delete-btn" (click)="deleteCard(selectedCard!, $event)">
-        <ion-icon name="trash-outline"></ion-icon>
-        Delete
-      </button>
+<div class="media-reels-viewer media-reels-viewer--photos" *ngIf="showDetailModal">
+  <div class="media-reels-viewer__stage media-reels-viewer__stage--photos">
+    <div class="media-reels-viewer__content">
+      <header class="media-reels-viewer__topbar media-reels-viewer__topbar--photos">
+        <button type="button" class="media-reels-viewer__back-btn" (click)="closeDetailView()" aria-label="Back">
+          <ion-icon name="arrow-back-outline"></ion-icon>
+        </button>
+        <h2 class="media-reels-viewer__title">{{ viewerTitle }}</h2>
+      </header>
+      <div class="media-reels-viewer__frame">
+        <button
+          type="button"
+          class="media-reels-viewer__side-nav media-reels-viewer__side-nav--prev"
+          (click)="prevImage()"
+          [disabled]="!canViewerGoPrev"
+          aria-label="Previous photo">
+          <ion-icon name="chevron-back-outline" aria-hidden="true"></ion-icon>
+        </button>
+        <img
+          class="media-reels-viewer__img"
+          *ngIf="selectedCard"
+          [src]="imgSrc(selectedCard)"
+          [alt]="selectedCard.label || 'Memory'" />
+        <button
+          type="button"
+          class="media-reels-viewer__side-nav media-reels-viewer__side-nav--next"
+          (click)="nextImage()"
+          [disabled]="!canViewerGoNext"
+          aria-label="Next photo">
+          <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+        </button>
+      </div>
     </div>
   </div>
-
-  <button class="nav-btn next-btn" (click)="nextImage(); $event.stopPropagation()" *ngIf="detailContextCards.length > 1">
-    <ion-icon name="chevron-forward"></ion-icon>
-  </button>
 </div>
-
 <div class="edit-overlay" *ngIf="showEditModal" (click)="closeEditModal()">
   <div class="edit-card" (click)="$event.stopPropagation()">
     <button class="close-btn" (click)="closeEditModal()">

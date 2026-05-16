@@ -1,0 +1,6 @@
+/** Edit overlay above fullscreen image viewer on flashcard screens. */
+.game-home-screen .edit-overlay,
+.photo-memories-page + .edit-overlay,
+.edit-overlay {
+  z-index: 13000;
+}

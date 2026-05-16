@@ -16,7 +16,7 @@
           <p class="app-header__subtitle">
             <ng-container *ngIf="isSelectionMode">Tap clips to choose, then remove.</ng-container>
             <ng-container *ngIf="!isSelectionMode && isPatientMode">Tap a video to watch.</ng-container>
-            <ng-container *ngIf="!isSelectionMode && !isPatientMode">Tap to watch; ⋯ for more.</ng-container>
+
           </p>
         </div>
       </div>
@@ -103,21 +103,13 @@
         <div class="video-list__row-main" (click)="onVideoListRowActivate(i, $event)">
           <div class="video-list__thumb">
             <div class="video-thumbnail video-thumbnail--list">
-              <video
-                #thumbVideo
-                [class.video-thumb-video]="!isPatientMode"
-                [class.patient-grid-video]="isPatientMode"
-                [attr.data-video-id]="video.id"
-                [attr.data-patient-video-index]="isPatientMode ? i : null"
-                [attr.aria-label]="video.label || 'Video memory'"
-                [poster]="video.poster || placeholderDataUrl"
-                [src]="video.src"
-                [muted]="true"
-                playsinline
-                preload="metadata"
-                (loadeddata)="onThumbVideoLoaded($event)"
-                (error)="onThumbVideoError($event, video)"
-              ></video>
+              <img
+                class="video-thumb-static"
+                [src]="video.poster || placeholderDataUrl"
+                [alt]="video.label || 'Video memory'"
+                loading="lazy"
+                decoding="async"
+                (error)="onThumbError($event, video)" />
               <div class="play-overlay play-overlay--list" *ngIf="!isSelectionMode && !isPatientMode">
                 <ion-icon name="play"></ion-icon>
               </div>
@@ -185,22 +177,72 @@
 
       <div class="modal-header">
         <h1>Add Video</h1>
-        <p>Choose where to get your memory video.</p>
+        <p>Record a new video or upload one from your phone.</p>
       </div>
 
       <div class="add-video-actions">
         <button type="button" class="add-video-action" (click)="onAddMenuPick('camera')">
-          <ion-icon name="camera-outline" aria-hidden="true"></ion-icon>
-          <span>Record with Camera</span>
+          <ion-icon name="videocam-outline" aria-hidden="true"></ion-icon>
+          <span>Record using Camera</span>
         </button>
-        <button type="button" class="add-video-action" (click)="onAddMenuPick('gallery')">
-          <ion-icon name="images-outline" aria-hidden="true"></ion-icon>
-          <span>Choose from Gallery</span>
+        <button type="button" class="add-video-action" (click)="onAddMenuPick('upload')">
+          <ion-icon name="cloud-upload-outline" aria-hidden="true"></ion-icon>
+          <span>Upload Video</span>
         </button>
       </div>
 
       <div class="modal-buttons">
         <button type="button" class="back-button" (click)="closeAddMenu()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="video-preview-overlay" *ngIf="showVideoPreviewModal">
+    <div class="video-preview-card">
+      <div class="video-preview-header">
+        <h2>Preview video</h2>
+        <p>Watch your video before saving.</p>
+      </div>
+      <video
+        class="video-preview-player"
+        *ngIf="previewVideoUrl"
+        [src]="previewVideoUrl"
+        controls
+        playsinline
+        preload="metadata"
+        [loop]="false">
+      </video>
+      <div class="video-preview-actions">
+        <button type="button" class="back-button" (click)="cancelVideoPreview()">Cancel</button>
+        <button type="button" class="save-button" (click)="confirmVideoPreview()" [disabled]="uploadInProgress">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay upload-title-overlay" *ngIf="showUploadTitleModal" (click)="cancelUploadTitle()">
+    <div class="modal-content upload-title-modal" (click)="$event.stopPropagation()">
+      <button class="modal-close" type="button" aria-label="Close" (click)="cancelUploadTitle()">
+        <ion-icon name="close-outline"></ion-icon>
+      </button>
+      <div class="modal-header">
+        <h1>Save video</h1>
+        <p>Add a title if you like. You can leave this blank.</p>
+      </div>
+      <div class="upload-title-field">
+        <label class="upload-title-label" for="uploadTitleInput">Title (optional)</label>
+        <input
+          id="uploadTitleInput"
+          type="text"
+          class="upload-title-input"
+          [(ngModel)]="uploadTitleValue"
+          placeholder="Video title (optional)"
+          autocomplete="off" />
+      </div>
+      <div class="modal-buttons upload-title-actions">
+        <button type="button" class="back-button" (click)="cancelUploadTitle()">Cancel</button>
+        <button type="button" class="save-button" (click)="confirmUploadWithTitle()" [disabled]="uploadInProgress">Save</button>
       </div>
     </div>
   </div>
@@ -327,16 +369,16 @@
   
   <input
     type="file"
-    accept="video/mp4"
-    capture="environment"
+    accept="video/mp4,video/*"
+    capture="camcorder"
     class="hidden-file"
     #cameraInput
     (change)="onFilePicked($event, 'camera')" />
 
   <input
     type="file"
-    accept="video/mp4"
+    accept="video/mp4,video/*"
     class="hidden-file"
-    #galleryInput
-    (change)="onFilePicked($event, 'gallery')" />
+    #uploadInput
+    (change)="onFilePicked($event, 'upload')" />
 </ion-content>

@@ -1,0 +1,304 @@
+/**
+ * Full-screen image viewers
+ * - --simple: Memory Categories flashcards (back only, app theme)
+ * - --photos: Photo Memories only (back + title + prev/next)
+ */
+.media-reels-viewer,
+.fullscreen-image-overlay,
+.fullscreen-gallery-overlay,
+.detail-overlay.detail-overlay--fullscreen-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+.media-reels-viewer__topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.media-reels-viewer__back-btn,
+.media-reels-viewer__menu-btn,
+.media-reels-viewer__nav-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  flex-shrink: 0;
+  padding: 0;
+
+  ion-icon {
+    font-size: 22px;
+  }
+}
+
+.media-reels-viewer__stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  touch-action: none;
+}
+
+.media-reels-viewer__img,
+.fullscreen-image-overlay__img,
+.fullscreen-gallery-overlay__img,
+.detail-overlay--fullscreen-viewer .fullscreen-viewer-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+  touch-action: none;
+}
+
+/* ─── Simple viewer (Memory Categories, games, flashcards) ─── */
+.media-reels-viewer--simple {
+  background: var(--app-bg-gradient, linear-gradient(180deg, #f6f0ff 0%, #ffffff 48%, #fff7fb 100%));
+
+  .media-reels-viewer__topbar--simple {
+    justify-content: flex-start;
+    padding: calc(6px + env(safe-area-inset-top, 0)) 12px 4px;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(255, 255, 255, 0.72) 70%,
+      rgba(255, 255, 255, 0) 100%
+    );
+  }
+
+  .media-reels-viewer__back-btn {
+    border: 1.5px solid rgba(var(--app-primary-rgb), 0.28);
+    background: rgba(255, 255, 255, 0.96);
+    color: var(--app-primary);
+    box-shadow: 0 4px 14px rgba(var(--app-primary-rgb), 0.14);
+  }
+
+  .media-reels-viewer__stage--simple {
+    padding: calc(46px + env(safe-area-inset-top, 0)) 10px calc(10px + env(safe-area-inset-bottom, 0));
+  }
+}
+
+/* ─── Photo Memories (back + title + < >) ─── */
+body.photo-memories-viewer-open {
+  overflow: hidden;
+  touch-action: none;
+}
+
+.media-reels-viewer--photos {
+  background: #000;
+
+  .media-reels-viewer__stage--photos {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(8px + env(safe-area-inset-top, 0)) 0 calc(10px + env(safe-area-inset-bottom, 0));
+    box-sizing: border-box;
+  }
+
+  .media-reels-viewer__content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .media-reels-viewer__topbar--photos {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 0 12px 10px;
+    flex-shrink: 0;
+    background: transparent;
+    pointer-events: auto;
+  }
+
+  .media-reels-viewer__back-btn {
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+  }
+
+  .media-reels-viewer__title {
+    margin: 0;
+    padding: 0 4px;
+    text-align: center;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  }
+
+  .media-reels-viewer__frame {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    max-width: 100%;
+    padding: 0 2px;
+    box-sizing: border-box;
+  }
+
+  .media-reels-viewer__img {
+    display: block;
+    max-width: min(calc(100vw - 24px), 100%);
+    max-height: min(
+      78vh,
+      calc(100vh - env(safe-area-inset-top, 0) - env(safe-area-inset-bottom, 0) - 72px)
+    );
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    transition: opacity 0.18s ease;
+  }
+
+  .media-reels-viewer__side-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 3;
+    pointer-events: auto;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(0, 0, 0, 0.48);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+
+    ion-icon {
+      font-size: 26px;
+    }
+
+    &--prev {
+      left: 6px;
+    }
+
+    &--next {
+      right: 6px;
+    }
+
+    &:disabled {
+      opacity: 0.28;
+      cursor: default;
+    }
+  }
+}
+
+.media-reels-viewer__spacer {
+  flex: 1;
+}
+
+.media-reels-viewer__menu-anchor {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.media-reels-viewer__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 168px;
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  z-index: 4;
+}
+
+.media-reels-viewer__menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 0;
+  font-weight: 700;
+  font-size: 14px;
+  color: #111827;
+  text-align: left;
+  cursor: pointer;
+
+  ion-icon {
+    font-size: 18px;
+  }
+
+  &--danger {
+    color: #b91c1c;
+  }
+}
+
+.media-reels-viewer .fullscreen-image-overlay__close,
+.media-reels-viewer .close-btn,
+.fullscreen-gallery-overlay > .fullscreen-image-overlay__close {
+  display: none !important;
+}
+
+.fullscreen-viewer-actions {
+  display: none !important;
+}
+
+.app-header__title--game {
+  text-transform: none !important;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: keep-all;
+  hyphens: none;
+  font-size: clamp(15px, 4.2vw, 18px);
+}
+
+.app-header__body--title-only .app-header__subtitle {
+  display: none !important;
+}
