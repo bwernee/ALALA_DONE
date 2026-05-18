@@ -1,0 +1,667 @@
+/**
+ * ALALA global UI/UX design system — Android-first (Realme reference).
+ * Imported from global.scss; prefer CSS variables in variables.scss for tokens.
+ */
+
+/* ─── Headers: readable (wrap, no "..." on critical titles) ─── */
+:host ::ng-deep .app-header__title,
+.app-header__title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  hyphens: auto;
+  max-width: 100%;
+  line-height: 1.2;
+  font-size: clamp(0.98rem, 3.4vw, 1.22rem) !important;
+  letter-spacing: 0.02em;
+}
+
+:host ::ng-deep .app-header__subtitle,
+.app-header__subtitle {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  line-height: 1.3;
+  font-size: clamp(0.68rem, 2.4vw, 0.78rem) !important;
+  margin: 0;
+}
+
+/* Important labels — never ellipsis */
+.alala-readable-text,
+.patient-card__name,
+.patient-card__legal,
+.action-text h2,
+.action-text p,
+.settings-row__label,
+.settings-row__value,
+.notification-modal-card__title,
+.progress-stat-card h3,
+.progress-stat-card p,
+.category-card__title,
+.memory-categories-screen .action-text h2 {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: unset !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  hyphens: auto;
+  -webkit-line-clamp: unset !important;
+  line-clamp: unset !important;
+}
+
+/* ─── Unified loading spinner (ion-loading) ─── */
+ion-loading.alala-app-loading {
+  --backdrop-opacity: 0.32;
+  --background: #ffffff;
+  --spinner-color: var(--app-primary);
+  --color: var(--app-text);
+  --border-radius: 18px;
+  --min-width: 168px;
+  --max-width: 260px;
+  --box-shadow: 0 12px 32px rgba(var(--app-primary-rgb), 0.18);
+  font-family: 'Poppins', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+ion-loading.alala-app-loading::part(backdrop) {
+  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.3)) !important;
+}
+
+/* ─── Modal scrim + interaction lock ─── */
+body:has(.modal-overlay),
+body:has(.media-reels-viewer),
+body:has(.viewer-reels-overlay),
+body:has(.reels-overlay),
+body:has(.video-preview-overlay),
+body:has(.picker-overlay),
+body:has(.detail-overlay),
+body:has(.edit-overlay),
+body:has(.result-overlay),
+body:has(ion-modal.show-modal),
+body.alala-modal-open {
+  overflow: hidden !important;
+  touch-action: none;
+}
+
+body:has(.modal-overlay) ion-content,
+body:has(.media-reels-viewer) ion-content,
+body:has(.viewer-reels-overlay) ion-content,
+body:has(.reels-overlay) ion-content,
+body:has(.video-preview-overlay) ion-content,
+body:has(.picker-overlay) ion-content,
+body:has(.detail-overlay) ion-content,
+body:has(.edit-overlay) ion-content,
+body:has(.result-overlay) ion-content,
+body:has(ion-modal.show-modal) ion-content {
+  pointer-events: none;
+}
+
+/* Modal sheets must stay interactive (rule above disables all ion-content) */
+body:has(ion-modal.show-modal) ion-modal.show-modal ion-content,
+body:has(ion-modal.show-modal) ion-modal ion-content,
+body:has(ion-modal.show-modal) ion-modal ion-header,
+body:has(ion-modal.show-modal) ion-modal ion-toolbar,
+body:has(ion-modal.show-modal) ion-modal ion-segment,
+body:has(ion-modal.show-modal) ion-modal ion-segment-button,
+body:has(ion-modal.show-modal) ion-modal ion-button,
+body:has(ion-modal.show-modal) ion-modal button,
+body:has(ion-modal.show-modal) ion-modal article,
+body:has(ion-modal.show-modal) ion-modal app-global-header,
+body:has(ion-modal.show-modal) ion-modal div,
+body:has(ion-modal.show-modal) ion-modal p,
+body:has(ion-modal.show-modal) ion-modal h2,
+body:has(ion-modal.show-modal) ion-modal h3,
+body:has(ion-modal.show-modal) ion-modal span,
+body:has(ion-modal.show-modal) ion-modal strong {
+  pointer-events: auto !important;
+}
+
+body:has(ion-modal.show-modal) ion-modal ion-content::part(scroll),
+body:has(ion-modal.show-modal) ion-modal ion-content::part(background) {
+  pointer-events: auto !important;
+}
+
+body:has(.modal-overlay) .modal-overlay,
+body:has(.media-reels-viewer) .media-reels-viewer,
+body:has(.viewer-reels-overlay) .viewer-reels-overlay,
+body:has(.reels-overlay) .reels-overlay,
+body:has(.video-preview-overlay) .video-preview-overlay,
+body:has(.picker-overlay) .picker-overlay,
+body:has(.detail-overlay) .detail-overlay,
+body:has(.edit-overlay) .edit-overlay,
+body:has(.result-overlay) .result-overlay,
+body:has(ion-modal.show-modal) ion-modal {
+  pointer-events: auto;
+}
+
+.modal-overlay,
+.picker-overlay,
+.detail-overlay,
+.edit-overlay,
+.result-overlay {
+  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.3)) !important;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.modal-content,
+.picker-overlay .picker-modal,
+.detail-overlay .detail-card,
+.edit-overlay .edit-card {
+  max-height: min(88vh, 640px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-content.modal-content--patient-details-fit {
+  overflow: hidden;
+  overflow-y: hidden;
+}
+
+/* ─── Global 3-dot / dropdown menus (text only) ─── */
+.alala-context-menu,
+.category-card-menu,
+.reels-menu,
+.header-menu-modal,
+.media-reels-viewer__menu {
+  min-width: 148px;
+  max-width: min(280px, calc(100vw - 32px));
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.12);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+  padding: 4px 0;
+}
+
+.alala-context-menu button,
+.alala-context-menu__item,
+.category-card-menu__item,
+.reels-menu__item,
+.header-menu-modal button,
+.media-reels-viewer__menu-item {
+  width: 100%;
+  display: block;
+  border: 0;
+  background: transparent;
+  padding: 11px 14px;
+  text-align: left;
+  font-family: 'Poppins', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-text, #542476);
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.alala-context-menu__item--danger,
+.category-card-menu__item--danger,
+.reels-menu__item.danger,
+.media-reels-viewer__menu-item--danger {
+  color: #b91c1c;
+}
+
+/* ─── Paired footer / form actions (Cancel left, primary right) ─── */
+.alala-footer-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.alala-footer-actions__cancel,
+.alala-footer-actions__primary {
+  flex: 1;
+  margin: 0;
+}
+
+.alala-footer-actions__cancel {
+  --border-radius: 999px;
+  text-transform: none;
+  font-weight: 700;
+}
+
+.alala-footer-actions__primary {
+  --border-radius: 999px;
+  text-transform: none;
+  font-weight: 800;
+}
+
+/* ─── Paired modal buttons (horizontal, equal width) ─── */
+.alala-modal-actions,
+.modal-buttons:not(.modal-buttons--stack),
+.confirm-modal__actions:not(.confirm-modal__actions--single) {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+  justify-content: stretch;
+  width: 100%;
+}
+
+.alala-modal-actions--single,
+.modal-buttons--single,
+.confirm-modal__actions--single {
+  grid-template-columns: 1fr !important;
+  justify-items: stretch;
+}
+
+.alala-modal-actions ion-button,
+.alala-modal-actions .back-button,
+.alala-modal-actions .save-button,
+.modal-buttons .back-button,
+.modal-buttons .save-button {
+  width: 100%;
+  margin: 0;
+  min-height: var(--app-button-min-height, 44px);
+  font-size: var(--app-button-font-size, 14px);
+}
+
+/* ─── In-page loading (lists, dashboards, memories) ─── */
+.loading-container,
+.alala-page-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: min(240px, 40vh);
+  padding: 24px;
+  color: var(--app-muted);
+  font-family: 'Poppins', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.alala-page-loading ion-spinner {
+  --color: var(--app-primary);
+  width: 36px;
+  height: 36px;
+}
+
+/* Smaller helper / subtext copy app-wide (~¼ title size, tight spacing) */
+.option-subtitle,
+.trusted-family-hint,
+.trusted-family-send__steps,
+.trusted-family-empty,
+.hint,
+.subhint,
+.empty-state__copy,
+.modal-header p,
+.notification-modal-card__sub,
+.notification-modal-card__text,
+.notification-modal-hint,
+.pending-invites__hint,
+.section-header-text p,
+.session-details-modal__subhead p,
+.session-meta,
+.contacts-section .contact-code,
+.form-field ion-label,
+.patient-card__legal,
+.patient-pill,
+.album-chip__count {
+  font-size: 0.72rem !important;
+  line-height: 1.25 !important;
+}
+
+/* Unified multi-select toolbar (Photo Memories style, oblong white pills) */
+.alala-selection-header,
+.selection-header {
+  background: transparent;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.alala-selection-header .selection-controls,
+.selection-header .selection-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.alala-selection-header .selection-controls ion-button,
+.selection-header .selection-controls ion-button {
+  --background: #ffffff;
+  --border-radius: 999px;
+  border-radius: 999px;
+  --border-width: 0;
+  --padding-start: 8px;
+  --padding-end: 8px;
+  --padding-top: 6px;
+  --padding-bottom: 6px;
+  --box-shadow: none;
+  font-weight: 600;
+  font-size: 11px;
+  min-height: 34px;
+  margin: 0;
+  width: 100%;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+
+  ion-icon {
+    font-size: 13px;
+    margin-right: 3px;
+    flex-shrink: 0;
+  }
+}
+
+.alala-selection-header .selection-controls ion-button::part(native),
+.selection-header .selection-controls ion-button::part(native) {
+  border-radius: 999px;
+  box-shadow: 0 2px 10px rgba(17, 24, 39, 0.08);
+}
+
+.alala-selection-header .cancel-btn,
+.selection-header .cancel-btn {
+  --color: #6b7280;
+  box-shadow: 0 2px 10px rgba(107, 114, 128, 0.18);
+}
+
+.alala-selection-header .select-all-btn,
+.selection-header .select-all-btn {
+  --color: var(--app-primary);
+  box-shadow: 0 2px 12px rgba(var(--app-primary-rgb), 0.2);
+}
+
+.alala-selection-header .delete-btn,
+.selection-header .delete-btn {
+  --color: #dc2626;
+  box-shadow: 0 2px 12px rgba(220, 38, 38, 0.18);
+}
+
+.alala-selection-header .selection-count,
+.selection-header .selection-count {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--app-text);
+  margin: 0;
+}
+
+/* ─── Flashcard / memory image preview (black bg, no menu) ─── */
+.media-reels-viewer--flashcard {
+  background: #000;
+
+  .media-reels-viewer__stage--photos {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0 calc(10px + env(safe-area-inset-bottom, 0));
+    box-sizing: border-box;
+  }
+}
+
+/* ─── Video reels: true fullscreen, no peek of adjacent videos ─── */
+.reels-overlay {
+  overflow: hidden !important;
+}
+
+.reels-feed {
+  overflow-x: hidden !important;
+  scroll-snap-stop: always;
+}
+
+.reels-feed {
+  height: 100%;
+  max-height: 100dvh;
+}
+
+.reel {
+  height: 100%;
+  min-height: 100%;
+  max-height: 100dvh;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.reel:not(.reel--active):not(.reel--single) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden;
+}
+
+.reel--active,
+.reel--single {
+  opacity: 1;
+  visibility: visible;
+  height: 100%;
+  min-height: 100%;
+}
+
+.reel:not(.reel--active):not(.reel--single) .reel__video {
+  display: none;
+}
+
+/* Video / image preview confirm sheets */
+.video-preview-actions,
+.image-confirm-actions,
+.upload-title-actions {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+
+.video-preview-actions .back-button,
+.video-preview-actions .save-button,
+.image-confirm-actions button,
+.upload-title-actions .back-button,
+.upload-title-actions .save-button {
+  width: 100%;
+  margin: 0;
+}
+
+/* Memory Recall: submit always visible at bottom */
+.mrc-content .panel--play .panel__play-inner {
+  overflow: hidden;
+}
+
+.mrc-content .panel--play .grid.grid-study,
+.mrc-content .panel--play .grid.grid-recall {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mrc-content .panel--play .btn-col {
+  margin-top: auto;
+  flex-shrink: 0;
+  width: 100%;
+  padding-bottom: max(4px, env(safe-area-inset-bottom));
+}
+
+/* Notifications list — compact rows (wrap, no ellipsis) */
+.notification-modal-card__sub,
+.notification-modal-card__meta {
+  display: block;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+  font-size: 12px;
+}
+
+.notification-modal-card {
+  padding: 10px 12px !important;
+}
+
+/* Patient dashboard popover — scroll when tall */
+ion-popover.patient-dashboard-menu-popover::part(content) {
+  max-height: min(72vh, 420px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.plt-android {
+  .lavender-container,
+  .app-content,
+  .patients-dashboard-content,
+  .patients-dashboard-screen,
+  .progress-screen,
+  .settings-screen,
+  .profile-screen,
+  .account-profile-screen,
+  .patients-notification-modal__body {
+    font-size: 13px;
+  }
+
+  .cute-card,
+  .form-card,
+  .app-card {
+    padding: 12px 14px;
+  }
+
+  ion-item.lavender-item {
+    --min-height: 42px;
+    font-size: 13px;
+  }
+
+  .patient-card,
+  .session-item {
+    padding: 9px 11px;
+  }
+
+  .patient-card__name {
+    font-size: 15px;
+  }
+
+  .settings-section,
+  .profile-form-section {
+    padding: 10px 12px;
+  }
+
+  .progress-stat-card,
+  .stat-card,
+  .statistics-card {
+    padding: 10px 12px;
+  }
+
+  .progress-screen .section-header-text h2,
+  .settings-screen .section-header-text h2 {
+    font-size: 1rem;
+  }
+
+  .notification-modal-card {
+    padding: 8px 10px !important;
+  }
+
+  ion-button {
+    font-size: 13px;
+  }
+}
+
+/* Compact anchored ⋮ menus (Memory Categories custom cards) */
+.alala-kebab-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.alala-kebab-menu__btn {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--app-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  -webkit-tap-highlight-color: transparent;
+
+  ion-icon {
+    font-size: 20px;
+    color: var(--app-primary);
+  }
+
+  &.add-btn,
+  &.header-menu-wrap & {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.alala-kebab-menu__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 150px;
+  max-width: min(220px, calc(100vw - 32px));
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.15);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  z-index: 1200;
+}
+
+.alala-kebab-menu__panel--above {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.alala-kebab-menu__item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 11px 14px;
+  text-align: left;
+  font-family: 'Poppins', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--app-text);
+  cursor: pointer;
+  display: block;
+  white-space: nowrap;
+
+  &--danger {
+    color: #b91c1c;
+  }
+
+  &:active {
+    background: rgba(var(--app-primary-rgb), 0.08);
+  }
+}
+
+.alala-list-toggle-btn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--app-primary);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: center;
+  cursor: pointer;
+  font-family: 'Poppins', sans-serif;
+}

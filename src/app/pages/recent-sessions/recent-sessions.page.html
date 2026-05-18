@@ -17,10 +17,15 @@
     </app-global-header>
 
     <div class="game-section">
-    <div class="session-list" *ngIf="recentSessions.length > 0">
+    <div class="loading-container alala-page-loading" *ngIf="isLoading">
+      <ion-spinner name="crescent"></ion-spinner>
+      <p>Loading sessions…</p>
+    </div>
+
+    <div class="session-list" *ngIf="!isLoading && recentSessions.length > 0">
       <div
         class="session-item"
-        *ngFor="let session of recentSessions"
+        *ngFor="let session of visibleRecentSessions"
         role="button"
         tabindex="0"
         (click)="openSessionDetails(session)"
@@ -38,55 +43,70 @@
             </span>
           </div>
           <div class="session-meta">
-            Avg Time/Pair: {{ formatSeconds(session.avgTimePerPairSeconds, 1) }} •
-            {{ session.correctAnswers || 0 }}/{{ session.totalQuestions || 0 }} correct •
-            {{ (session.skippedCards ?? session.skipped ?? 0) }} skipped
+            <ng-container *ngIf="isMemoryFlipSession(session); else defaultSessionMeta">
+              Avg Time/Pair: {{ formatSeconds(session.avgTimePerPairSeconds, 1) }} •
+              {{ memoryFlipMatchedPairs(session) }} pairs •
+              {{ memoryFlipTotalMoves(session) }} moves
+            </ng-container>
+            <ng-template #defaultSessionMeta>
+              Avg Time/Pair: {{ formatSeconds(session.avgTimePerPairSeconds, 1) }} •
+              {{ session.correctAnswers || 0 }}/{{ session.totalQuestions || 0 }} correct •
+              {{ (session.skippedCards ?? session.skipped ?? 0) }} skipped
+            </ng-template>
           </div>
         </div>
       </div>
+      <button
+        type="button"
+        class="alala-list-toggle-btn sessions-show-more-btn"
+        *ngIf="showSessionsListToggle"
+        (click)="toggleSessionsList()"
+      >
+        {{ sessionsListToggleLabel }}
+      </button>
     </div>
 
-    <div class="no-sessions-message" *ngIf="recentSessions.length === 0">
-      <ion-icon name="school-outline"></ion-icon>
-      <h3>No Quiz Sessions Yet</h3>
-      <p>Play a game to see it listed here.</p>
-      <ion-button routerLink="/home" fill="solid" color="primary">
-        <ion-icon name="play" slot="start"></ion-icon>
-        Start a Quiz
-      </ion-button>
+    <div class="memories-empty-shell" *ngIf="!isLoading && recentSessions.length === 0">
+      <div class="empty-state empty-state--illustrated">
+        <div class="empty-state__blob" aria-hidden="true"></div>
+        <div class="empty-state__card">
+          <span class="empty-state__pin empty-state__pin--tr" aria-hidden="true">
+            <ion-icon name="trophy-outline"></ion-icon>
+          </span>
+          <span class="empty-state__pin empty-state__pin--bl" aria-hidden="true">
+            <ion-icon name="play-outline"></ion-icon>
+          </span>
+          <div class="empty-state__card-inner">
+            <ion-icon name="school-outline" class="empty-state__main-icon" aria-hidden="true"></ion-icon>
+          </div>
+        </div>
+        <h2 class="empty-state__title">No Quiz Sessions Yet</h2>
+        <p class="empty-state__copy">Play a game to see your progress listed here.</p>
+        <button type="button" class="empty-state__cta" routerLink="/home">
+          <ion-icon name="play" aria-hidden="true"></ion-icon>
+          Start a Quiz
+        </button>
+      </div>
     </div>
     </div>
   </div>
 
-  <ion-modal
-    [isOpen]="isSessionModalOpen"
-    (didDismiss)="closeSessionDetails()"
-    cssClass="session-details-modal">
-    <ng-template>
-      <ion-header>
-        <ion-toolbar class="app-toolbar-purple">
-          <ion-title class="header-title">Session Details</ion-title>
-          <ion-buttons slot="end">
-            <ion-button fill="clear" color="light" (click)="closeSessionDetails()">
-              <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-            </ion-button>
-          </ion-buttons>
-        </ion-toolbar>
-      </ion-header>
+  <div *ngIf="isSessionModalOpen" class="modal-overlay" (click)="closeSessionDetails()">
+    <div class="modal-content modal-content--session" (click)="$event.stopPropagation()">
+      <button class="modal-close" type="button" aria-label="Close" (click)="closeSessionDetails()">
+        <ion-icon name="close-outline"></ion-icon>
+      </button>
 
-      <ion-content class="recent-sessions-screen" fullscreen>
-        <div class="header-spacer"></div>
-
-        <div class="game-section" *ngIf="selectedSession">
-          <div class="section-header-text">
-            <h2> Session Summary</h2>
+      <div class="session-details-modal__panel" *ngIf="selectedSession">
+        <div class="modal-header">
+          <h1>Session Summary</h1>
             <p>
               {{ selectedSession.date | date:'M/d/yy, h:mm a' }} •
               {{ sessionListLabel(selectedSession) }}
             </p>
           </div>
 
-          <div class="session-item">
+          <div class="session-item session-item--summary">
             <div class="session-details">
               <div class="session-stat">
                 <span>{{ sessionListLabel(selectedSession) }}</span>
@@ -95,47 +115,89 @@
                 </span>
               </div>
               <div class="session-meta">
-                Avg Time/Pair: {{ formatSeconds(selectedSession.avgTimePerPairSeconds, 1) }} •
-                {{ selectedSession.correctAnswers || 0 }}/{{ selectedSession.totalQuestions || 0 }} correct •
-                {{ (selectedSession.skippedCards ?? selectedSession.skipped ?? 0) }} skipped
+                <ng-container *ngIf="isMemoryFlipSession(selectedSession); else defaultModalMeta">
+                  Avg Time/Pair: {{ formatSeconds(selectedSession.avgTimePerPairSeconds, 1) }} •
+                  {{ memoryFlipMatchedPairs(selectedSession) }} pairs •
+                  {{ memoryFlipTotalMoves(selectedSession) }} moves
+                </ng-container>
+                <ng-template #defaultModalMeta>
+                  Avg Time/Pair: {{ formatSeconds(selectedSession.avgTimePerPairSeconds, 1) }} •
+                  {{ selectedSession.correctAnswers || 0 }}/{{ selectedSession.totalQuestions || 0 }} correct •
+                  {{ (selectedSession.skippedCards ?? selectedSession.skipped ?? 0) }} skipped
+                </ng-template>
               </div>
             </div>
           </div>
 
-          <div class="section-header-text" style="margin-top: 18px;">
-            <h2>Answers</h2>
-            <p>Time and answer per card</p>
-          </div>
-
-          <div *ngIf="!hasSessionItemDetails(selectedSession)" class="no-sessions-message">
-            <ion-icon name="information-circle-outline"></ion-icon>
-            <h3>Details not available</h3>
-            <p>This run has no per-card breakdown. New games save each card here.</p>
-          </div>
-
-          <div class="session-list" *ngIf="hasSessionItemDetails(selectedSession)">
-            <div class="session-item" *ngFor="let item of selectedSession.items; let i = index">
-              <div class="session-date">
-                <ion-icon [name]="item.isCorrect ? 'checkmark-circle-outline' : 'close-circle-outline'"></ion-icon>
-                <span>Flashcard {{ i + 1 }}</span>
+          <ng-container *ngIf="isMemoryFlipSession(selectedSession); else sessionAnswersBlock">
+            <div class="section-header-text session-details-modal__subhead">
+              <h2>Game stats</h2>
+              <p>Memory Flip round summary</p>
+            </div>
+            <div class="session-flip-stats">
+              <div class="session-flip-stats__row">
+                <span>Pairs matched</span>
+                <strong>{{ memoryFlipMatchedPairs(selectedSession) }}</strong>
               </div>
-              <div class="session-details">
-                <div class="session-stat">
-                  <span>{{ item.correctAnswer || 'None' }}</span>
-                  <span class="accuracy-badge" [class]="item.isCorrect ? 'excellent' : 'poor'">
+              <div class="session-flip-stats__row">
+                <span>Wrong attempts</span>
+                <strong>{{ memoryFlipWrongAttempts(selectedSession) }}</strong>
+              </div>
+              <div class="session-flip-stats__row">
+                <span>Total moves</span>
+                <strong>{{ memoryFlipTotalMoves(selectedSession) }}</strong>
+              </div>
+              <div class="session-flip-stats__row">
+                <span>Total time</span>
+                <strong>{{ formatSeconds(selectedSession.durationSeconds ?? selectedSession.totalTime, 1) }}</strong>
+              </div>
+              <div class="session-flip-stats__row">
+                <span>Accuracy</span>
+                <strong>{{ selectedSession.accuracy }}%</strong>
+              </div>
+            </div>
+          </ng-container>
+
+          <ng-template #sessionAnswersBlock>
+            <div class="section-header-text session-details-modal__subhead">
+              <h2>Answers</h2>
+              <p>Time and answer per card</p>
+            </div>
+
+            <div *ngIf="!hasSessionItemDetails(selectedSession)" class="no-sessions-message no-sessions-message--compact">
+              <ion-icon name="information-circle-outline"></ion-icon>
+              <h3>Details not available</h3>
+              <p>This run has no per-card breakdown. New games save each card here.</p>
+            </div>
+
+            <div class="session-list session-list--modal" *ngIf="hasSessionItemDetails(selectedSession)">
+              <div class="session-answer-row" *ngFor="let item of selectedSession.items; let i = index">
+                <div class="session-answer-row__main">
+                  <p class="session-answer-row__label">{{ item.correctAnswer || 'None' }}</p>
+                  <p class="session-answer-row__meta">
+                    Answer: {{ item.selectedAnswer || 'Not selected' }} •
+                    Time: {{ formatSeconds(item.durationSeconds) }}
+                  </p>
+                </div>
+                <div class="session-answer-row__aside">
+                  <span
+                    class="session-answer-row__badge accuracy-badge"
+                    [class.excellent]="item.isCorrect"
+                    [class.poor]="!item.isCorrect && item.selectedAnswer"
+                    [class.fair]="!item.isCorrect && !item.selectedAnswer">
                     {{ item.isCorrect ? 'Correct' : (item.selectedAnswer ? 'Wrong' : 'Skipped') }}
                   </span>
-                </div>
-                <div class="session-meta">
-                  Answer: {{ item.selectedAnswer || 'None' }} •
-                  Time: {{ formatSeconds(item.durationSeconds) }}
+                  <span
+                    class="session-answer-row__icon"
+                    [class.session-answer-row__icon--wrong]="!item.isCorrect"
+                    aria-hidden="true">
+                    <ion-icon [name]="item.isCorrect ? 'checkmark-circle-outline' : 'close-circle-outline'"></ion-icon>
+                  </span>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </ion-content>
-    </ng-template>
-  </ion-modal>
+          </ng-template>
+      </div>
+    </div>
+  </div>
 </ion-content>
-

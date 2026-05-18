@@ -80,29 +80,29 @@ $modal-body: #64748b;
 
 /* Outline cancel left, solid primary right; action group aligned to card end */
 .confirm-modal__actions {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
+  align-items: stretch;
   flex-shrink: 0;
+  width: 100%;
 }
 
 .confirm-modal__actions--single {
-  justify-content: flex-end;
+  grid-template-columns: 1fr;
 }
 
 .confirm-modal__btn {
   --border-radius: var(--app-button-pill-radius, 999px);
   margin: 0;
-  flex: 0 0 auto;
+  width: 100%;
+  flex: 1 1 auto;
+  height: auto;
   min-height: var(--app-button-min-height, 44px);
-  height: var(--app-button-min-height, 44px);
-  font-size: var(--app-button-font-size, 15px);
+  font-size: clamp(12px, 3.2vw, 15px);
   font-weight: var(--app-button-font-weight, 700);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  text-transform: none;
+  letter-spacing: 0.01em;
   --box-shadow: none;
   border-radius: var(--app-button-pill-radius, 999px);
   overflow: hidden;
@@ -112,6 +112,10 @@ $modal-body: #64748b;
   border-radius: var(--app-button-pill-radius, 999px) !important;
   box-shadow: none !important;
   box-sizing: border-box !important;
+  white-space: normal !important;
+  line-height: 1.2 !important;
+  text-align: center !important;
+  padding: 8px 12px !important;
 }
 
 .confirm-modal__btn--primary {

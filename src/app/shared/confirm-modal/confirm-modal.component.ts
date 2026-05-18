@@ -2,7 +2,7 @@ import { Component, Input } from '@angular/core';
 import { IonicModule, ModalController } from '@ionic/angular';
 import { CommonModule } from '@angular/common';
 
-export type ConfirmModalRole = 'confirm' | 'cancel';
+export type ConfirmModalRole = 'confirm' | 'cancel' | 'alternate';
 
 @Component({
   selector: 'app-confirm-modal',
@@ -21,8 +21,14 @@ export class ConfirmModalComponent {
   @Input() tone: 'default' | 'danger' = 'default';
   /** When false, only the primary button is shown (typical for simple notices). */
   @Input() showDismiss = true;
+  /** Optional third action (stacked layout when set). */
+  @Input() alternateText = '';
 
   constructor(private modalCtrl: ModalController) {}
+
+  get hasAlternate(): boolean {
+    return !!this.alternateText?.trim();
+  }
 
   cancel() {
     void this.modalCtrl.dismiss(false, 'cancel' satisfies ConfirmModalRole);
@@ -30,6 +36,10 @@ export class ConfirmModalComponent {
 
   confirm() {
     void this.modalCtrl.dismiss(true, 'confirm' satisfies ConfirmModalRole);
+  }
+
+  alternate() {
+    void this.modalCtrl.dismiss('alternate', 'alternate' satisfies ConfirmModalRole);
   }
 }
 

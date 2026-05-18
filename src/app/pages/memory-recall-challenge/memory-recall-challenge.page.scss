@@ -61,8 +61,8 @@
   flex-direction: column;
 }
 
-/* Grids fill panel height; cards size from column width (no page scroll). */
-.stage > .panel .grid {
+/* Study grid may grow; recall uses .grid-recall-wrap instead */
+.stage > .panel.panel--play:not(:has(.panel__play-inner--recall)) .grid {
   flex: 1;
   min-height: 0;
 }
@@ -85,13 +85,13 @@
   align-content: start;
 }
 
-/* Challenge study phase only: 1 column — mas gamay aron makita ang Done */
+/* Challenge study phase only: 1 column — square tiles, room for Done */
 .panel--play .grid-study {
   grid-template-columns: 1fr;
-  max-width: min(132px, 36vw);
+  max-width: min(168px, 44vw);
   margin-inline: auto;
   justify-items: stretch;
-  gap: clamp(4px, 1.1vw, 6px);
+  gap: clamp(5px, 1.3vw, 8px);
 }
 
 /* Result screen: keep 3-up review */
@@ -101,15 +101,16 @@
   justify-items: stretch;
 }
 
-/* Recall: 2 columns (6 cards = 3 rows), moderate width */
+/* Recall: 2×3 — cells share available height (no overlap) */
 .grid-recall {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  flex: 1 1 auto;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  height: 100%;
   min-height: 0;
-  align-content: center;
-  max-width: min(300px, 90vw);
   margin-inline: auto;
-  gap: clamp(6px, 1.6vw, 9px);
+  align-content: stretch;
+  gap: clamp(8px, 2vw, 12px);
 }
 
 .panel {
@@ -133,6 +134,10 @@
   align-items: stretch;
   text-align: center;
   overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .panel__play-inner {
@@ -145,9 +150,41 @@
   justify-content: flex-start;
   flex: 1 1 auto;
   min-height: 0;
-  gap: 8px;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.panel__play-inner--recall {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.grid-recall-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: min(340px, 94vw);
+  margin-inline: auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.panel__play-inner--recall .grid-recall {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  max-width: 100%;
+}
+
+.btn-col--recall-submit {
+  margin-top: auto;
+  width: 100%;
+  max-width: min(340px, 94vw);
+  margin-inline: auto;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
 .panel--play .panel-title,
@@ -159,38 +196,33 @@
 }
 
 .panel--play .btn-col {
-  margin-top: 10px;
-  padding-top: 0;
-  padding-bottom: max(2px, env(safe-area-inset-bottom));
+  margin-top: 8px;
+  padding-top: 4px;
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
   width: 100%;
+  max-width: min(300px, 92vw);
+  margin-inline: auto;
   align-self: stretch;
   flex-shrink: 0;
   position: relative;
-  z-index: 1;
-}
-
-.panel--play .grid.grid-study,
-.panel--play .grid.grid-recall {
-  flex-shrink: 0;
-  position: relative;
-  z-index: 0;
+  z-index: 2;
 }
 
 .panel--play .grid.grid-study {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 0;
   align-self: center;
   width: 100%;
 }
 
-.panel--play .grid.grid-recall {
-  align-self: center;
+.panel__play-inner--recall .recall-card {
+  aspect-ratio: unset;
   width: 100%;
-  max-width: min(300px, 90vw);
-}
-
-/* Dili na mag-stretch ang grid ngadto sa ubos — duol na ang button sa pics */
-.stage > .panel.panel--play .grid {
-  flex: 0 0 auto;
+  height: 100%;
   min-height: 0;
+  min-width: 0;
+  max-height: none;
 }
 
 .panel--play .feedback:not(.visible) {
@@ -203,8 +235,8 @@
 }
 
 .panel-title {
-  margin: 0 0 4px;
-  font-size: clamp(1.02rem, 3.6vw, 1.28rem);
+  margin: 0 0 2px;
+  font-size: clamp(0.98rem, 3.2vw, 1.18rem);
   font-weight: 800;
   color: var(--app-primary);
   text-align: center;
@@ -214,9 +246,9 @@
 }
 
 .instruction {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   color: #5c5c5c;
-  font-size: clamp(12px, 2.9vw, 14px);
+  font-size: clamp(11px, 2.7vw, 13px);
   font-weight: 600;
   text-align: center;
   line-height: 1.4;
@@ -353,7 +385,7 @@
   position: relative;
   border-radius: clamp(12px, 3.2vw, 16px);
   border: 1px solid rgba(var(--app-primary-rgb), 0.1);
-  background: #fff;
+  background: #eef2f7;
   box-shadow:
     0 2px 8px rgba(17, 24, 39, 0.05),
     0 8px 20px rgba(var(--app-primary-rgb), 0.08);
@@ -363,18 +395,20 @@
   max-width: 100%;
   min-width: 0;
   min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-/* Personal + Quick: parehas — square tile, cover crop */
+/* Square tiles — full image visible (no crop) */
 .study-card .mrc-face__img,
 .recall-card .mrc-face__img {
-  position: absolute;
-  inset: 0;
+  position: relative;
   width: 100%;
   height: 100%;
-  max-width: none;
-  max-height: none;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   object-position: center;
   display: block;
   pointer-events: none;

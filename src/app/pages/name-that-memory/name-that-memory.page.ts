@@ -845,22 +845,11 @@ export class NameThatMemoryPage implements OnInit, OnDestroy {
       return;
     }
 
-    const alert = await this.alertCtrl.create({
-      header: 'Leave this game?',
-      message: 'If you leave now, your progress will be lost. Next time you open this game, it will start over.',
-      buttons: [
-        { text: 'Continue', role: 'cancel' },
-        {
-          text: 'Leave',
-          role: 'confirm',
-          handler: () => {
-            this.resetForRestart();
-            void this.router.navigate(['/brain-games'], { replaceUrl: true });
-          }
-        }
-      ]
-    });
-    await alert.present();
+    const leave = await this.confirmService.confirmGameLeave();
+    if (leave) {
+      this.resetForRestart();
+      void this.router.navigate(['/brain-games'], { replaceUrl: true });
+    }
   }
 
   private resetForRestart() {

@@ -7,7 +7,8 @@ import {
   normalizeSessionCategory,
   type StatisticsGameTab,
 } from '../../utils/game-category-stats';
-import { ToastController, AlertController } from '@ionic/angular';
+import { AlertController } from '@ionic/angular';
+import { ConfirmService } from '../../services/confirm.service';
 
 /** One cell in the custom range calendar (Monday-first grid). */
 interface RangeCalendarCell {
@@ -110,7 +111,7 @@ export class StatisticsPage implements OnInit {
 
   constructor(
     private firebaseService: FirebaseService,
-    private toastController: ToastController,
+    private confirmService: ConfirmService,
     private cdr: ChangeDetectorRef,
     private router: Router,
     private alertCtrl: AlertController,
@@ -641,14 +642,7 @@ export class StatisticsPage implements OnInit {
   }
 
   async showConfirmationToast() {
-    const toast = await this.toastController.create({
-      message: 'Date range saved successfully!',
-      duration: 2000,
-      position: 'top',
-      color: 'success',
-      cssClass: 'custom-toast',
-    });
-    await toast.present();
+    await this.confirmService.notify('Date range saved successfully.', 'Saved');
   }
 
   updateDateRangeText() {

@@ -926,32 +926,34 @@ export class CategoryMatchPage implements OnInit, OnDestroy {
       return;
     }
 
-    const alert = await this.alertCtrl.create({
-      header: 'Leave this game?',
-      message: 'If you leave now, your progress will be lost. Next time you open this game, it will start over.',
-      buttons: [
-        { text: 'Continue', role: 'cancel' },
-        {
-          text: 'Leave',
-          role: 'confirm',
-          handler: () => {
-            this.navigatingAway = true;
-            this.introScheduleGen++;
-            void this.dismissTopOverlayModal().then(() =>
-              this.router.navigate(['/brain-games'], { replaceUrl: true })
-            );
-          }
-        }
-      ]
-    });
-    await alert.present();
+    const leave = await this.confirmService.confirmGameLeave();
+    if (leave) {
+      this.navigatingAway = true;
+      this.introScheduleGen++;
+      void this.dismissTopOverlayModal().then(() =>
+        this.router.navigate(['/brain-games'], { replaceUrl: true })
+      );
+    }
   }
 
   /** Mag-navigate sa add flashcard page */
   goToAddFlashcard() {
-    this.router.navigate(['/add-flashcard'], {
-      queryParams: { from: 'category-match' }
-    });
+    const filter = this.selectedFilter;
+    if (filter?.type === 'builtin') {
+      this.router.navigate(['/add-flashcard'], {
+        queryParams: { defaultCategory: filter.value },
+      });
+      return;
+    }
+    if (filter?.type === 'custom') {
+      const cat = this.userCategories.find((c) => c.id === filter.value);
+      this.router.navigate(['/add-flashcard'], {
+        queryParams: { defaultCategoryId: filter.value },
+        state: { defaultCategoryName: cat?.name ?? null },
+      });
+      return;
+    }
+    this.router.navigate(['/add-flashcard']);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════

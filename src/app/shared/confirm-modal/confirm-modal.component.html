@@ -14,13 +14,21 @@
 
       <div
         class="confirm-modal__actions"
-        [class.confirm-modal__actions--single]="!showDismiss">
+        [class.confirm-modal__actions--single]="!showDismiss && !hasAlternate"
+        [class.confirm-modal__actions--triple]="hasAlternate">
         <ion-button
           *ngIf="showDismiss"
           class="confirm-modal__btn confirm-modal__btn--secondary"
           fill="outline"
           (click)="cancel()">
           {{ cancelText }}
+        </ion-button>
+        <ion-button
+          *ngIf="hasAlternate"
+          class="confirm-modal__btn confirm-modal__btn--secondary"
+          fill="outline"
+          (click)="alternate()">
+          {{ alternateText }}
         </ion-button>
         <ion-button
           class="confirm-modal__btn confirm-modal__btn--primary"

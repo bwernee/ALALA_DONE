@@ -75,6 +75,105 @@ app-global-header {
   gap: 12px;
 }
 
+.form-card--compact .card-header--inline {
+  padding: 12px 16px;
+  border-bottom: none;
+}
+
+.card-header--inline .header-content {
+  width: 100%;
+}
+
+.card-header--inline .header-title {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--app-text);
+  letter-spacing: 0.2px;
+}
+
+.category-inline-value {
+  color: var(--app-primary);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.card-body--tight {
+  padding-top: 0;
+  padding-bottom: 14px;
+}
+
+.lavender-item--plain {
+  --background: #f8f6fc;
+  --border-radius: 14px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.1);
+}
+
+.photo-actions-lavender--only {
+  margin-top: 0;
+}
+
+.flashcard-photo-ready {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #faf8ff 0%, #f3f0fa 100%);
+  border: 1px solid rgba(var(--app-primary-rgb), 0.12);
+}
+
+.flashcard-photo-ready__thumb-wrap {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.15);
+  background: #fff;
+}
+
+.flashcard-photo-ready__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.flashcard-photo-ready__copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.flashcard-photo-ready__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--app-primary);
+}
+
+.flashcard-photo-ready__hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.flashcard-photo-ready__change {
+  margin: 2px 0 0 -8px;
+  --padding-start: 6px;
+  --padding-end: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+  min-height: 28px;
+  height: auto;
+}
+
 .form-card--actions .card-body {
   padding-top: 14px;
 }
@@ -555,6 +654,33 @@ app-global-header {
   }
 }
 
+.save-section--stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.save-section--stacked .flashcard-cancel-btn {
+  --border-radius: 999px;
+  --border-color: rgba(var(--app-primary-rgb), 0.35);
+  --color: var(--app-primary);
+  --border-width: 2px;
+  font-weight: 800;
+  font-size: 1rem;
+  text-transform: none;
+  letter-spacing: 0;
+  height: 56px;
+  margin: 0;
+  width: 100%;
+}
+
+.save-section--stacked .save-flashcard-btn {
+  width: 100%;
+  margin: 0;
+}
+
 .save-section {
   margin-top: 0;
   
@@ -564,11 +690,11 @@ app-global-header {
     --color: #ffffff;
     --border-radius: 999px;
     --border-width: 0;
-    height: 50px;
+    height: 56px;
     font-weight: 800;
-    font-size: 0.95rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    font-size: 1.05rem;
+    text-transform: none;
+    letter-spacing: 0.02em;
     box-shadow: none;
     margin: 0;
     
@@ -622,6 +748,19 @@ app-global-header {
       color: #dc2626;
       font-family: 'Courier New', monospace;
     }
+
+    &--warn .timer-text,
+    &--warn ion-icon {
+      color: #b45309;
+    }
+  }
+
+  .recording-limit-hint {
+    margin: 8px 0 0;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: #b45309;
   }
 }
 

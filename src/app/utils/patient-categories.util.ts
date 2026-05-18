@@ -34,7 +34,7 @@ export function readPatientCategoriesFromStorage(patientId?: string | null): Sto
     if (raw) {
       const parsed = JSON.parse(raw) as StoredPatientCategory[];
       if (Array.isArray(parsed)) {
-        return parsed.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        return parsed.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       }
     }
   } catch {
@@ -51,7 +51,7 @@ export function readPatientCategoriesFromStorage(patientId?: string | null): Sto
         const legacy = JSON.parse(legacyRaw) as StoredPatientCategory[];
         if (Array.isArray(legacy) && legacy.length) {
           localStorage.setItem(key, legacyRaw);
-          return legacy.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          return legacy.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         }
       }
     }
@@ -66,7 +66,7 @@ export function writePatientCategoriesToStorage(
   categories: StoredPatientCategory[],
   patientId?: string | null
 ): void {
-  const sorted = [...categories].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const sorted = [...categories].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const key = getPatientCategoriesStorageKey(patientId);
   localStorage.setItem(key, JSON.stringify(sorted));
 }

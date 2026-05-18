@@ -84,6 +84,7 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
   
   showDetailModal = false;
+  showDetailViewerMenu = false;
   selectedCard: UnifiedCard | null = null;
   selectedIndex = -1;
 
@@ -544,11 +545,6 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   
 
   
-  get viewerTitle(): string {
-    const label = this.selectedCard?.label?.trim();
-    return label || 'Photo memory';
-  }
-
   get canViewerGoPrev(): boolean {
     return this.showDetailModal && this.selectedIndex > 0;
   }
@@ -572,10 +568,28 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
 
   closeDetailView() {
     this.showDetailModal = false;
+    this.showDetailViewerMenu = false;
     this.selectedCard = null;
     this.selectedIndex = -1;
     this.detailContextCards = [];
     document.body.classList.remove('photo-memories-viewer-open');
+  }
+
+  toggleDetailViewerMenu(ev: Event): void {
+    ev.stopPropagation();
+    this.showDetailViewerMenu = !this.showDetailViewerMenu;
+  }
+
+  openEditFromViewer(): void {
+    this.showDetailViewerMenu = false;
+    if (this.selectedCard) this.editCard(this.selectedCard);
+  }
+
+  deleteFromViewer(): void {
+    this.showDetailViewerMenu = false;
+    if (this.selectedCard) {
+      void this.deleteCard(this.selectedCard, new Event('click'));
+    }
   }
 
   nextImage(): void {
@@ -609,9 +623,21 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   }
 
   selectAllCards() {
-    this.selectedCards.clear();
-    this.galleryCards.forEach(card => this.selectedCards.add(card.id));
-    
+    const allSelected =
+      this.galleryCards.length > 0 &&
+      this.selectedCards.size >= this.galleryCards.length;
+    if (allSelected) {
+      this.selectedCards.clear();
+    } else {
+      this.galleryCards.forEach(card => this.selectedCards.add(card.id));
+    }
+  }
+
+  get photoSelectAllLabel(): string {
+    return this.galleryCards.length > 0 &&
+      this.selectedCards.size >= this.galleryCards.length
+      ? 'Unselect All'
+      : 'Select All';
   }
 
   editCard(card: UnifiedCard) {
@@ -1122,9 +1148,23 @@ export class PhotoMemoriesPage implements OnInit, OnDestroy {
   }
 
   goToAddFlashcard() {
-    this.router.navigate(['/add-flashcard'], {
-      queryParams: { from: 'category-match' }
-    });
+    const album = this.selectedAlbumId;
+    if (album.startsWith('custom:')) {
+      const id = album.slice('custom:'.length);
+      const cat = this.customCategories.find((c) => c.id === id);
+      this.router.navigate(['/add-flashcard'], {
+        queryParams: { defaultCategoryId: id },
+        state: { defaultCategoryName: cat?.name ?? null },
+      });
+      return;
+    }
+    if (['people', 'places', 'objects'].includes(album)) {
+      this.router.navigate(['/add-flashcard'], {
+        queryParams: { defaultCategory: album },
+      });
+      return;
+    }
+    this.router.navigate(['/add-flashcard']);
   }
 
   goBack() {

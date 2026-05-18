@@ -1,44 +1,21 @@
 import { Injectable } from '@angular/core';
-import { ToastController } from '@ionic/angular';
+import { ConfirmService } from './confirm.service';
 
-/**
- * Top toasts for Patient Mode / Standard Mode (replaces full-screen “Done” modals).
- */
+/** Patient mode feedback — centered modal only (no toasts). */
 @Injectable({ providedIn: 'root' })
 export class PatientModeToastService {
-  constructor(private toastCtrl: ToastController) {}
+  constructor(private confirmService: ConfirmService) {}
 
   async showPatientModeOn(message = 'Patient Mode Enabled'): Promise<void> {
-    const toast = await this.toastCtrl.create({
-      message,
-      duration: 2600,
-      position: 'top',
-      cssClass: 'app-toast-patient-mode-on',
-    });
-    await toast.present();
+    await this.confirmService.notify(message, 'Patient Mode');
   }
 
   async showPatientModeDisabled(message = 'Patient Mode Disabled'): Promise<void> {
-    const toast = await this.toastCtrl.create({
-      message,
-      duration: 2600,
-      position: 'top',
-      cssClass: 'app-toast-standard-mode-on',
-    });
-    await toast.present();
+    await this.confirmService.notify(message, 'Patient Mode');
   }
 
-  /** Shown when user taps Caregiver while Patient Mode is locked. */
-  async showLongPressHint(
-    message = 'Press and hold Caregiver for 3 seconds to unlock.'
-  ): Promise<void> {
-    const toast = await this.toastCtrl.create({
-      message,
-      duration: 2800,
-      position: 'top',
-      cssClass: 'app-toast-patient-mode-hint',
-    });
-    await toast.present();
+  async showLongPressHint(message = 'Press and hold Caregiver for 3 seconds to unlock.'): Promise<void> {
+    await this.confirmService.notify(message, 'Tip');
   }
 
   /** @deprecated Use showPatientModeDisabled */

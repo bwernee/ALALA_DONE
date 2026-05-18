@@ -1,4 +1,4 @@
-<ion-content class="lavender-content">
+<ion-content class="lavender-content profile-screen">
   <div class="lavender-container">
     
     <app-global-header>
@@ -78,8 +78,8 @@
             <ion-icon name="ellipsis-vertical" aria-hidden="true"></ion-icon>
           </button>
           <div class="card-menu" *ngIf="showPatientEditPhotoMenu" (click)="$event.stopPropagation()">
-            <button type="button" class="card-menu__item" (click)="onPatientEditTakePhoto()">Take photo</button>
-            <button type="button" class="card-menu__item" (click)="onPatientEditChoosePhoto()">Choose photo</button>
+            <button type="button" class="card-menu__item" (click)="onPatientEditTakePhoto()">Take Photo</button>
+            <button type="button" class="card-menu__item" (click)="onPatientEditChoosePhoto()">Choose Photo</button>
             <button
               type="button"
               class="card-menu__item card-menu__item--danger"
@@ -127,41 +127,63 @@
           </div>
         </div>
         
-        <div class="detail-item" *ngIf="getPatientBirthdayDate() as dobCard" [class.detail-item--edit]="isEditingPatient && !isPatientMode">
+        <div
+          class="detail-item"
+          *ngIf="(isEditingPatient && !isPatientMode) || getPatientBirthdayDate()"
+          [class.detail-item--edit]="isEditingPatient && !isPatientMode"
+        >
           <div class="detail-icon">
             <ion-icon name="calendar-outline"></ion-icon>
           </div>
           <div class="detail-content">
             <span class="detail-label">Birthday</span>
-            <span class="detail-value" *ngIf="!(isEditingPatient && !isPatientMode)">{{ dobCard | date: 'MMM d, yyyy' }}</span>
+            <span class="detail-value" *ngIf="!(isEditingPatient && !isPatientMode)">
+              <ng-container *ngIf="getPatientBirthdayDate() as dobCard">{{ dobCard | date: 'MMM d, yyyy' }}</ng-container>
+            </span>
             <div class="edit-inline-row" *ngIf="isEditingPatient && !isPatientMode">
               <ion-input
                 class="edit-inline-input"
-                [value]="(getPatientBirthdayDate() ? (getPatientBirthdayDate() | date: 'MMM d, yyyy') : '')"
+                [(ngModel)]="editBirthdayDisplay"
                 readonly
               ></ion-input>
-              <button type="button" class="edit-inline-icon-btn" (click)="openEditBirthdayPicker()" aria-label="Open calendar">
+              <button type="button" class="edit-inline-icon-btn" (click)="openEditBirthdayPicker($event)" aria-label="Open calendar">
                 <ion-icon name="calendar-outline"></ion-icon>
               </button>
             </div>
           </div>
         </div>
-        <ion-modal
+        <ion-popover
           *ngIf="isEditingPatient && !isPatientMode"
-          [keepContentsMounted]="true"
           [isOpen]="editBirthdayPickerOpen"
-          (didDismiss)="closeEditBirthdayPicker()"
+          [event]="editBirthdayPopoverEvent"
+          (didDismiss)="onEditBirthdayPopoverDismiss()"
+          reference="event"
+          side="left"
+          alignment="center"
+          size="auto"
+          cssClass="compact-birthday-popover"
+          [arrow]="true"
+          [backdropDismiss]="true"
+          [dismissOnSelect]="false"
         >
           <ng-template>
-            <ion-datetime
-              id="editBirthdayPicker"
-              presentation="date"
-              [(ngModel)]="editBirthday"
-              preferWheel="false"
-              showDefaultButtons="true">
-            </ion-datetime>
+            <div class="compact-birthday-inner ion-padding">
+              <ion-datetime
+                id="editBirthdayPicker"
+                presentation="date"
+                [(ngModel)]="editBirthdayPickerValue"
+                [max]="editMaxBirthDate"
+                [min]="editMinBirthDate"
+                preferWheel="false"
+                firstDayOfWeek="0"
+              ></ion-datetime>
+              <div class="compact-birthday-actions">
+                <ion-button fill="clear" size="small" (click)="closeEditBirthdayPicker()">Cancel</ion-button>
+                <ion-button size="small" (click)="confirmEditBirthdayPicker()">Done</ion-button>
+              </div>
+            </div>
           </ng-template>
-        </ion-modal>
+        </ion-popover>
 
         <div class="detail-item" *ngIf="getPatientAgeLabel() && !(isEditingPatient && !isPatientMode)">
           <div class="detail-icon">

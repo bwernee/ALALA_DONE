@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, HostListener, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { Router } from '@angular/router';
 import { AlertController, LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
 import { PatientDashboardMenuPopoverComponent } from './patient-dashboard-menu-popover.component';
@@ -11,7 +11,9 @@ import {
 import { AppToastService } from '../../services/app-toast.service';
 import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
-import { birthdayPopoverViewportEvent } from '../../utils/compact-birthday-popover.utils';
+import {
+  birthdayPopoverViewportEvent,
+} from '../../utils/compact-birthday-popover.utils';
 import {
   PATIENT_MIN_BIRTH_YMD,
   formatUsDateFromYmd,
@@ -114,6 +116,12 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   /** Past email/phone invites you sent as caregiver, after accept or decline (primary caregiver). */
   trustedInviteSentHistoryRows: TrustedPatientInvite[] = [];
   isLoadingNotificationHistory = false;
+  isLoadingNotificationPending = false;
+  readonly notificationHistoryPageSize = 5;
+  notificationHistoryVisibleCount = 5;
+  showNotificationHeaderMenu = false;
+  openPatientMenuId: string | null = null;
+  openPatientMenuAbove = false;
 
   patientSearch = '';
   genderFilter: 'all' | 'Male' | 'Female' = 'all';
@@ -276,7 +284,17 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     this.notificationCenterOpen = true;
     this.notificationCenterTab = 'pending';
     this.exitNotificationSelectMode();
-    await this.refreshNotificationCenterHistory();
+    this.isLoadingNotificationPending = true;
+    this.cdr.markForCheck();
+    try {
+      if (!this.isPatientAccount) {
+        await this.refreshPendingInvites();
+      }
+      await this.refreshNotificationCenterHistory();
+    } finally {
+      this.isLoadingNotificationPending = false;
+      this.cdr.markForCheck();
+    }
   }
 
   closeNotificationCenter(): void {
@@ -309,6 +327,92 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
       this.selectedNotificationKeys.clear();
     }
     this.cdr.markForCheck();
+  }
+
+  openNotificationHeaderMenu(ev: Event): void {
+    try {
+      ev.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    this.showNotificationHeaderMenu = !this.showNotificationHeaderMenu;
+    this.cdr.markForCheck();
+  }
+
+  closeNotificationHeaderMenu(): void {
+    this.showNotificationHeaderMenu = false;
+    this.cdr.markForCheck();
+  }
+
+  onNotificationHeaderSelect(): void {
+    this.closeNotificationHeaderMenu();
+    if (!this.notificationSelectMode) this.toggleNotificationSelectMode();
+    this.selectedNotificationKeys.clear();
+    this.cdr.markForCheck();
+  }
+
+  async onNotificationHeaderDeleteAll(): Promise<void> {
+    this.closeNotificationHeaderMenu();
+    if (!this.notificationSelectMode) this.toggleNotificationSelectMode();
+    this.selectAllNotificationsInTab();
+    await this.deleteSelectedNotifications();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(ev: MouseEvent): void {
+    const t = ev.target as HTMLElement | null;
+    if (this.showNotificationHeaderMenu && !t?.closest?.('.patients-notification-modal__header-menu')) {
+      this.showNotificationHeaderMenu = false;
+    }
+    if (this.openPatientMenuId && !t?.closest?.('.patient-card__actions')) {
+      this.openPatientMenuId = null;
+    }
+    this.cdr.markForCheck();
+  }
+
+  togglePatientRowMenu(patient: Patient, ev: Event): void {
+    try {
+      ev.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    const id = (patient?.id || '').trim();
+    if (!id) return;
+    if (this.openPatientMenuId === id) {
+      this.openPatientMenuId = null;
+      this.cdr.markForCheck();
+      return;
+    }
+    this.openPatientMenuId = id;
+    this.openPatientMenuAbove = false;
+    this.cdr.markForCheck();
+    requestAnimationFrame(() => {
+      const anchor = (ev.currentTarget as HTMLElement | null)?.closest?.('.patient-card__actions');
+      const rect = anchor?.getBoundingClientRect?.();
+      if (rect) {
+        this.openPatientMenuAbove = rect.bottom > window.innerHeight * 0.55;
+        anchor?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+      this.cdr.markForCheck();
+    });
+  }
+
+  closePatientRowMenu(): void {
+    this.openPatientMenuId = null;
+    this.cdr.markForCheck();
+  }
+
+  onPatientRowMenuAction(patient: Patient, action: string, ev?: Event): void {
+    try {
+      ev?.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    this.closePatientRowMenu();
+    if (action === 'edit') void this.goEditPatient(patient);
+    else if (action === 'invite') void this.presentInviteTrustedMember(patient);
+    else if (action === 'deletePatientAccount') void this.confirmAndDeletePatient(patient);
+    else if (action === 'removeAccess') void this.confirmAndRemoveTrustedAccess(patient);
   }
 
   isNotificationKeySelected(key: string): boolean {
@@ -400,8 +504,13 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
 
   selectAllNotificationsInTab(): void {
     const keys = this.collectSelectableKeysForCurrentTabFixed();
-    this.selectedNotificationKeys.clear();
-    for (const k of keys) this.selectedNotificationKeys.add(k);
+    const allSelected = keys.length > 0 && keys.every(k => this.selectedNotificationKeys.has(k));
+    if (allSelected) {
+      this.selectedNotificationKeys.clear();
+    } else {
+      this.selectedNotificationKeys.clear();
+      for (const k of keys) this.selectedNotificationKeys.add(k);
+    }
     this.cdr.markForCheck();
   }
 
@@ -410,10 +519,36 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     return this.collectSelectableKeysForCurrentTabFixed().length;
   }
 
-  /** For template: Select all is disabled when nothing left to add. */
-  get notificationSelectAllDisabled(): boolean {
+  get notificationSelectAllLabel(): string {
     const total = this.notificationSelectableTotal;
-    return total === 0 || this.selectedNotificationKeys.size >= total;
+    return total > 0 && this.selectedNotificationKeys.size >= total ? 'Unselect all' : 'Select all';
+  }
+
+  /** For template: Select all is disabled when nothing selectable. */
+  get notificationSelectAllDisabled(): boolean {
+    return this.notificationSelectableTotal === 0;
+  }
+
+  async cancelMyJoinCodeRequest(req: PatientFamilyAccessRequest): Promise<void> {
+    const ok = await this.confirmService.confirm({
+      title: 'Cancel request?',
+      message: 'Your access request will be withdrawn. You can submit a new request later.',
+      confirmText: 'Cancel request',
+      cancelText: 'Keep',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await this.firebaseService.deletePatientFamilyAccessRequestIfPermitted(req.id);
+      this.myFamilyAccessRequests = this.myFamilyAccessRequests.filter(r => r.id !== req.id);
+      this.cdr.markForCheck();
+    } catch (e) {
+      console.error('cancelMyJoinCodeRequest', e);
+      await this.confirmService.notify(
+        e instanceof Error ? e.message : 'Could not cancel this request.',
+        "Couldn't cancel"
+      );
+    }
   }
 
   async deleteSelectedNotifications(): Promise<void> {
@@ -460,16 +595,108 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
     this.cdr.markForCheck();
   }
 
+  async setNotificationCenterTab(tab: 'pending' | 'history'): Promise<void> {
+    if (this.notificationCenterTab === tab) return;
+    this.notificationCenterTab = tab;
+    this.selectedNotificationKeys.clear();
+    if (tab === 'history') {
+      this.notificationHistoryVisibleCount = this.notificationHistoryPageSize;
+      await this.refreshNotificationCenterHistory();
+    }
+    this.cdr.markForCheck();
+  }
+
+  get showNotificationHistoryToggle(): boolean {
+    return this.totalNotificationHistoryCardCount > this.notificationHistoryPageSize;
+  }
+
+  get notificationHistoryToggleLabel(): string {
+    return this.notificationHistoryVisibleCount < this.totalNotificationHistoryCardCount
+      ? 'Show more'
+      : 'Show less';
+  }
+
+  toggleNotificationHistoryList(): void {
+    if (this.notificationHistoryVisibleCount < this.totalNotificationHistoryCardCount) {
+      this.notificationHistoryVisibleCount = Math.min(
+        this.notificationHistoryVisibleCount + this.notificationHistoryPageSize,
+        this.totalNotificationHistoryCardCount
+      );
+    } else {
+      this.notificationHistoryVisibleCount = Math.min(
+        this.notificationHistoryPageSize,
+        this.totalNotificationHistoryCardCount
+      );
+    }
+    this.cdr.markForCheck();
+  }
+
+  get totalNotificationHistoryCardCount(): number {
+    if (this.isLoadingNotificationHistory || this.isPatientAccount) return 0;
+    let n = 0;
+    n += this.trustedInviteHistoryRows.length;
+    if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
+      n += this.trustedInviteSentHistoryRows.length;
+    }
+    if (this.isTrustedFamilyMember) {
+      n += this.notificationHistoryFiltered.length;
+    }
+    if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
+      n += this.myJoinCodeHistoryFiltered.length;
+      n += this.notificationHistoryFiltered.length;
+    }
+    return n;
+  }
+
+
+  /** History tab: at most `notificationHistoryVisibleCount` cards across all sections. */
+  get historySectionsForView(): Array<{
+    heading: string;
+    kind: 'trusted-invite' | 'trusted-invite-sent' | 'family-access';
+    items: TrustedPatientInvite[] | PatientFamilyAccessRequest[];
+  }> {
+    if (this.isLoadingNotificationHistory) return [];
+    let budget = this.notificationHistoryVisibleCount;
+    const out: Array<{
+      heading: string;
+      kind: 'trusted-invite' | 'trusted-invite-sent' | 'family-access';
+      items: TrustedPatientInvite[] | PatientFamilyAccessRequest[];
+    }> = [];
+    const push = (
+      heading: string,
+      kind: 'trusted-invite' | 'trusted-invite-sent' | 'family-access',
+      items: TrustedPatientInvite[] | PatientFamilyAccessRequest[]
+    ) => {
+      if (budget <= 0 || !items.length) return;
+      const take = items.slice(0, budget);
+      budget -= take.length;
+      if (take.length) out.push({ heading, kind, items: take });
+    };
+    if (!this.isPatientAccount) {
+      push(
+        this.isTrustedFamilyMember ? 'Caregiver invitations' : 'Invitations to you (from caregivers)',
+        'trusted-invite',
+        this.trustedInviteHistoryRows
+      );
+      if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
+        push('Invitations you sent · resolved', 'trusted-invite-sent', this.trustedInviteSentHistoryRows);
+      }
+      if (this.isTrustedFamilyMember) {
+        push('Patient code: your requests (past)', 'family-access', this.notificationHistoryFiltered);
+      }
+      if (this.isPrimaryCaregiver && !this.isTrustedFamilyMember) {
+        push('Patient code: your requests (past)', 'family-access', this.myJoinCodeHistoryFiltered);
+        push('Patient code: requests to you', 'family-access', this.notificationHistoryFiltered);
+      }
+    }
+    return out;
+  }
+
   async onNotificationCenterSegmentChange(ev: Event): Promise<void> {
     const detail = (ev as CustomEvent<{ value?: string }>).detail;
     const v = String(detail?.value || '');
     if (v !== 'pending' && v !== 'history') return;
-    this.notificationCenterTab = v;
-    this.selectedNotificationKeys.clear();
-    if (this.notificationCenterTab === 'history') {
-      await this.refreshNotificationCenterHistory();
-    }
-    this.cdr.markForCheck();
+    await this.setNotificationCenterTab(v);
   }
 
   async refreshNotificationCenterHistory(): Promise<void> {
@@ -510,6 +737,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
       this.myJoinCodeRequestHistoryRows = [];
     } finally {
       this.isLoadingNotificationHistory = false;
+      this.notificationHistoryVisibleCount = this.notificationHistoryPageSize;
       void this.hydrateNotificationUserPhotos();
       this.cdr.markForCheck();
     }
@@ -589,8 +817,10 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
 
   trustedInviteSentInviteeDisplayName(inv: TrustedPatientInvite): string {
     const id = (inv.inviteeUserId || '').trim();
-    if (!id) return 'Someone';
-    return (this.inviteeSentDisplayNameCache[id] || '').trim() || id;
+    if (!id) return 'Invited user';
+    const cached = (this.inviteeSentDisplayNameCache[id] || '').trim();
+    if (cached && cached !== id) return cached;
+    return 'Invited user';
   }
 
   private async hydrateInviteeNamesForSentTrustedInvites(rows: TrustedPatientInvite[]): Promise<void> {
@@ -608,9 +838,9 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
               p?.email ||
               ''
           ).trim();
-          this.inviteeSentDisplayNameCache[id] = label || id;
+          this.inviteeSentDisplayNameCache[id] = label && label !== id ? label : '';
         } catch {
-          this.inviteeSentDisplayNameCache[id] = id;
+          this.inviteeSentDisplayNameCache[id] = '';
         }
       })
     );
@@ -794,13 +1024,20 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async approveFamilyAccessRequest(req: PatientFamilyAccessRequest): Promise<void> {
+    const ok = await this.confirmService.confirm({
+      title: 'Approve request?',
+      message: `${req.requesterName || 'This person'} will get shared access to ${req.patientName || 'this patient'}.`,
+      confirmText: 'Approve',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
     const baseKey = this.notificationKeyFamilyAccess(req);
     if (this.notificationActionBusy) return;
     this.notificationActionBusy = { baseKey, op: 'approve' };
     this.cdr.markForCheck();
     try {
       await this.firebaseService.approvePatientFamilyAccessRequest(req.id);
-      await this.appToast.show('Request approved.', { color: 'success', duration: 2800 });
+      await this.confirmService.notify('Request approved.', 'Approved');
       await this.refreshNotificationCenterHistory();
     } catch (e: any) {
       await this.confirmService.notify(e?.message || 'Something went wrong.', 'Couldn’t approve');
@@ -905,13 +1142,20 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async acceptPendingInvite(inv: TrustedPatientInvite): Promise<void> {
+    const ok = await this.confirmService.confirm({
+      title: 'Accept invitation?',
+      message: `You will get access to ${inv.patientName || 'this patient'} as a trusted family member.`,
+      confirmText: 'Accept',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
     const baseKey = this.notificationKeyTrustedInvite(inv);
     if (this.notificationActionBusy) return;
     this.notificationActionBusy = { baseKey, op: 'accept' };
     this.cdr.markForCheck();
     try {
       await this.firebaseService.acceptTrustedPatientInvite(inv.id);
-      await this.appToast.show('Invitation accepted.', { color: 'success', duration: 2800 });
+      await this.confirmService.notify('Invitation accepted.', 'Accepted');
       await this.refreshPendingInvites();
       await this.refreshNotificationCenterHistory();
       await this.loadPatients();
@@ -1146,7 +1390,7 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
    * True when this roster row belongs to my caregiver root (main caregiver owns the patient record).
    * Missing `ownerCaregiverId` is treated as owning for caregiver/standard legacy rows only.
    */
-  private viewerOwnsPatientRow(patient: Patient): boolean {
+  viewerOwnsPatientRow(patient: Patient): boolean {
     const uid = this.signedInUid();
     if (!uid) return false;
     const owner = (patient.ownerCaregiverId || '').trim();
@@ -1156,36 +1400,12 @@ export class PatientsDashboardPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   /** Shared-access / trusted family viewing another caregiver’s patient. */
-  private viewerIsGranteeOnPatient(patient: Patient): boolean {
+  viewerIsGranteeOnPatient(patient: Patient): boolean {
     const uid = this.signedInUid();
     const owner = (patient.ownerCaregiverId || '').trim();
     return !!(uid && owner && owner !== uid);
   }
 
-  async openPatientRowMenu(patient: Patient, ev: Event): Promise<void> {
-    ev.stopPropagation();
-    const pop = await this.popoverCtrl.create({
-      component: PatientDashboardMenuPopoverComponent,
-      componentProps: {
-        variant: 'row',
-        showInviteTrustedMember: this.isPrimaryCaregiver && this.viewerOwnsPatientRow(patient),
-        showDeletePatientAccount: this.isPrimaryCaregiver && this.viewerOwnsPatientRow(patient),
-        showRemoveTrustedAccess: this.viewerIsGranteeOnPatient(patient)
-      },
-      event: ev,
-      showBackdrop: true,
-      translucent: true,
-      dismissOnSelect: true,
-      arrow: true,
-      cssClass: 'patient-dashboard-menu-popover'
-    });
-    await pop.present();
-    const { data } = await pop.onDidDismiss<string>();
-    if (data === 'edit') void this.goEditPatient(patient);
-    else if (data === 'invite') void this.presentInviteTrustedMember(patient);
-    else if (data === 'deletePatientAccount') void this.confirmAndDeletePatient(patient);
-    else if (data === 'removeAccess') void this.confirmAndRemoveTrustedAccess(patient);
-  }
 
   private goEditPatient(patient: Patient): void {
     if (!patient?.id) return;

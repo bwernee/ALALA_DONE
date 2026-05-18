@@ -27,11 +27,13 @@ export class PatientFooterNavService {
       return;
     }
 
-    let displayName = '';
-    try {
-      displayName = (await this.firebaseService.getSelectedPatientDisplayName()).trim();
-    } catch {
-      displayName = '';
+    let displayName = this.patientDisplayNameFromCache();
+    if (!displayName) {
+      try {
+        displayName = (await this.firebaseService.getSelectedPatientDisplayName()).trim();
+      } catch {
+        displayName = '';
+      }
     }
     if (!displayName || /^there$/i.test(displayName)) {
       displayName = 'this patient';
@@ -40,7 +42,7 @@ export class PatientFooterNavService {
     const ok = await this.confirmService.confirm({
       title: 'Leave patient session?',
       message: `This will log you out from ${displayName}'s account and return to My Patients.`,
-      confirmText: 'Yes, go to My Patients',
+      confirmText: 'Go to Patients',
       cancelText: 'Cancel',
       tone: 'default'
     });
@@ -55,5 +57,18 @@ export class PatientFooterNavService {
       /* ignore */
     }
     await this.router.navigate(['/patients-dashboard']);
+  }
+
+  private patientDisplayNameFromCache(): string {
+    try {
+      const raw = localStorage.getItem('patientDetails');
+      if (!raw) return '';
+      const p = JSON.parse(raw) as { name?: string; nickname?: string };
+      const nick = (p?.nickname || '').trim();
+      const name = (p?.name || '').trim();
+      return nick || name;
+    } catch {
+      return '';
+    }
   }
 }

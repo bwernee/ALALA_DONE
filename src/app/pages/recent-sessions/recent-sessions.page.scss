@@ -103,11 +103,282 @@ ion-content.recent-sessions-screen.lavender-content {
   transform: translateY(0);
 }
 
-/* Ionic modal sizing */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.3));
+  box-sizing: border-box;
+}
+
+.modal-content--session {
+  position: relative;
+  width: 100%;
+  max-width: min(var(--app-modal-sheet-max-width, 400px), 100%);
+  max-height: min(86dvh, 640px);
+  overflow-y: auto;
+  padding: 28px 22px 22px;
+  border-radius: var(--app-modal-radius, 24px);
+  background: #ffffff;
+  border: var(--app-modal-outline, 1.5px solid rgba(var(--app-primary-rgb), 0.38));
+  box-sizing: border-box;
+}
+
+.modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--app-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  cursor: pointer;
+
+  ion-icon {
+    font-size: 24px;
+  }
+}
+
+.modal-header {
+  text-align: center;
+  margin-bottom: 16px;
+
+  h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--app-primary);
+  }
+
+  p {
+    margin: 8px 0 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: #64748b;
+    line-height: 1.5;
+  }
+}
+
+.session-answer-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(139, 157, 195, 0.25);
+  overflow: visible;
+}
+
+.session-answer-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-answer-row__label {
+  margin: 0 0 6px;
+  font-family: 'Poppins', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--app-primary);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.session-answer-row__meta {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #64748b;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.session-answer-row__aside {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 76px;
+  padding-top: 2px;
+}
+
+.session-answer-row__badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.session-answer-row__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #16a34a;
+
+  ion-icon {
+    font-size: 22px;
+  }
+
+  &--wrong {
+    color: #dc2626;
+  }
+}
+
+.session-item--summary {
+  margin-bottom: 4px;
+  overflow: visible;
+
+  .session-details {
+    min-width: 0;
+  }
+
+  .session-stat {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+
+    span:first-child {
+      flex: 1;
+      min-width: 0;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+
+    .accuracy-badge {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
+
+  .session-meta {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Legacy ion-modal sizing (unused) */
 ion-modal.session-details-modal {
-  --width: min(92vw, 560px);
+  --width: min(92vw, 400px);
   --height: min(88vh, 860px);
-  --border-radius: 18px;
+  --border-radius: var(--app-modal-radius, 24px);
+  --box-shadow:
+    0 4px 24px rgba(17, 24, 39, 0.08),
+    0 12px 40px rgba(var(--app-primary-rgb), 0.1);
+}
+
+ion-modal.session-details-modal--compact {
+  --width: min(92vw, 400px);
+  --height: min(86dvh, 640px);
+  --max-height: 86dvh;
+  --border-radius: var(--app-modal-radius, 24px);
+}
+
+ion-modal.session-details-modal--compact ion-content.session-details-modal__body {
+  --background: #ffffff;
+}
+
+ion-modal.session-details-modal ion-toolbar.app-toolbar-purple {
+  --background: #ffffff;
+  --color: var(--app-primary);
+  --border-width: 0;
+}
+
+.session-details-modal__panel {
+  padding: 18px 20px 24px;
+  min-height: 240px;
+  color: var(--app-text, #1e293b);
+  background: #ffffff;
+}
+
+.session-details-modal__subhead {
+  margin-top: 12px;
+
+  h2 {
+    font-size: 1rem;
+    margin-bottom: 2px;
+  }
+
+  p {
+    font-size: 0.8rem;
+    margin: 0;
+  }
+}
+
+.session-flip-stats {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(139, 157, 195, 0.25);
+}
+
+.session-flip-stats__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.875rem;
+  color: #475569;
+
+  strong {
+    font-size: 0.95rem;
+    color: #1e293b;
+    font-weight: 700;
+  }
+}
+
+.session-list--modal {
+  max-height: none;
+  gap: 10px;
+}
+
+.no-sessions-message--compact {
+  padding: 20px 12px;
+
+  ion-icon {
+    font-size: 36px;
+    margin-bottom: 10px;
+  }
+
+  h3 {
+    font-size: 1rem;
+  }
+
+  p {
+    font-size: 0.8rem;
+    margin-bottom: 0;
+  }
+}
+
+.sessions-show-more-btn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--ion-color-primary, #6b5ce7);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: center;
+  cursor: pointer;
 }
 
 .session-date {

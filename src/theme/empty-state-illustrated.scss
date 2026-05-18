@@ -14,7 +14,7 @@
   width: 100%;
   max-width: 380px;
   margin: 0 auto;
-  padding: 8px 16px 40px;
+  padding: 4px 16px 28px;
 }
 
 .empty-state__blob {
@@ -102,9 +102,9 @@
 .empty-state__copy {
   position: relative;
   z-index: 1;
-  margin: 0 0 28px;
-  font-size: 0.9rem;
-  line-height: 1.55;
+  margin: 0 0 18px;
+  font-size: 0.72rem;
+  line-height: 1.25;
   color: #6b7280;
   max-width: 320px;
 }

@@ -162,17 +162,8 @@ export class MemoryRecallChallengePage implements OnDestroy, ViewWillEnter {
       return;
     }
 
-    // Always ask confirmation (even in study) to avoid accidental resets.
-    // `alert` = Ionic Alert instance (popup) — sunod line mu-define ang text/buttons, unya `present()` para makita
-    const alert = await this.alertCtrl.create({
-      header: 'Leave this game?',
-      message: 'If you leave now, your current round will reset. Next time you open this game, it will start over.',
-      buttons: [
-        { text: 'Continue', role: 'cancel' },
-        { text: 'Back to Memory Recall', handler: () => this.leaveToMemoryRecallSelection() },
-      ],
-    });
-    await alert.present();
+    const leave = await this.confirmService.confirmGameLeave();
+    if (leave) this.leaveToMemoryRecallSelection();
   }
 
   backToMemoryRecallSelection() {

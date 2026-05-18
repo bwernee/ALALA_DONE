@@ -12,10 +12,12 @@ import { sessionTimestampToMillis } from '../../utils/session-timestamp.util';
   standalone: false
 })
 export class RecentSessionsPage implements OnInit {
-  isLoading = false;
+  isLoading = true;
   recentSessions: any[] = [];
   selectedSession: any | null = null;
   isSessionModalOpen = false;
+  readonly sessionsPageSize = 5;
+  visibleSessionCount = 5;
 
   constructor(
     private firebaseService: FirebaseService,
@@ -28,6 +30,7 @@ export class RecentSessionsPage implements OnInit {
   }
 
   async loadRecentSessions() {
+    this.isLoading = true;
     try {
       const sessions = await this.firebaseService.getUserGameSessions();
       this.processRecentSessions(sessions);
@@ -43,6 +46,8 @@ export class RecentSessionsPage implements OnInit {
         const sessions = JSON.parse(sessionsData);
         this.processRecentSessions(sessions);
       }
+    } finally {
+      this.isLoading = false;
     }
   }
 
@@ -55,6 +60,33 @@ export class RecentSessionsPage implements OnInit {
     }
     const tq = Number(session?.totalQuestions ?? 0);
     return Math.max(1, tq);
+  }
+
+  get visibleRecentSessions(): any[] {
+    return this.recentSessions.slice(0, this.visibleSessionCount);
+  }
+
+  get showSessionsListToggle(): boolean {
+    return this.recentSessions.length > this.sessionsPageSize;
+  }
+
+  get sessionsListToggleLabel(): string {
+    return this.visibleSessionCount < this.recentSessions.length ? 'Show more' : 'Show less';
+  }
+
+  toggleSessionsList(): void {
+    if (this.visibleSessionCount < this.recentSessions.length) {
+      this.visibleSessionCount = Math.min(
+        this.visibleSessionCount + this.sessionsPageSize,
+        this.recentSessions.length
+      );
+    } else {
+      this.visibleSessionCount = Math.min(this.sessionsPageSize, this.recentSessions.length);
+    }
+  }
+
+  isMemoryFlipSession(session: any): boolean {
+    return String(session?.category || '').toLowerCase() === 'memory-flip';
   }
 
   processRecentSessions(sessions: any[]) {
@@ -85,6 +117,7 @@ export class RecentSessionsPage implements OnInit {
         avgTimePerPairSeconds,
       };
     });
+    this.visibleSessionCount = this.sessionsPageSize;
   }
 
   formatSeconds(seconds: number, decimals: number = 1): string {
@@ -99,7 +132,8 @@ export class RecentSessionsPage implements OnInit {
   }
 
   openSessionDetails(session: any): void {
-    this.selectedSession = session || null;
+    if (!session) return;
+    this.selectedSession = { ...session };
     this.isSessionModalOpen = true;
   }
 
@@ -110,6 +144,24 @@ export class RecentSessionsPage implements OnInit {
 
   hasSessionItemDetails(session: any): boolean {
     return Array.isArray(session?.items) && session.items.length > 0;
+  }
+
+  memoryFlipMatchedPairs(session: any): number {
+    const matched = Number(session?.matchedPairs ?? session?.correctAnswers ?? 0);
+    return Number.isFinite(matched) ? Math.max(0, matched) : 0;
+  }
+
+  memoryFlipWrongAttempts(session: any): number {
+    const wrong = Number(session?.wrongAttempts ?? 0);
+    if (Number.isFinite(wrong) && wrong >= 0) return wrong;
+    const total = Number(session?.totalQuestions ?? 0);
+    const matched = this.memoryFlipMatchedPairs(session);
+    return Math.max(0, total - matched);
+  }
+
+  memoryFlipTotalMoves(session: any): number {
+    const moves = Number(session?.totalMoves ?? 0);
+    return Number.isFinite(moves) ? Math.max(0, moves) : 0;
   }
 
   calculateSessionAccuracy(session: any): number {

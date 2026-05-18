@@ -1,18 +1,28 @@
 import { Injectable } from '@angular/core';
-import { ToastController } from '@ionic/angular';
+import { ConfirmService } from './confirm.service';
 
+/** @deprecated Use ConfirmService.notify — kept so call sites stay modal-only (no Ionic toasts). */
 @Injectable({ providedIn: 'root' })
 export class AppToastService {
-  constructor(private toastCtrl: ToastController) {}
+  constructor(private confirmService: ConfirmService) {}
 
-  async show(message: string, opts?: { duration?: number; color?: string; position?: 'top' | 'middle' | 'bottom' }): Promise<void> {
-    const toast = await this.toastCtrl.create({
-      message,
-      duration: opts?.duration ?? 2800,
-      position: opts?.position ?? 'top',
-      color: opts?.color ?? 'success',
-      cssClass: 'app-toast'
-    });
-    await toast.present();
+  async show(
+    message: string,
+    opts?: { duration?: number; color?: string; position?: 'top' | 'middle' | 'bottom' }
+  ): Promise<void> {
+    void opts?.duration;
+    void opts?.position;
+    const lower = message.toLowerCase();
+    let title = 'Notice';
+    if (opts?.color === 'danger') {
+      title = "Couldn't save";
+    } else if (opts?.color === 'warning') {
+      title = 'Please check';
+    } else if (/delet|removed|removed/i.test(lower)) {
+      title = 'Deleted';
+    } else if (opts?.color === 'success' || /approv|accept|sent|saved|success/i.test(lower)) {
+      title = 'Success';
+    }
+    await this.confirmService.notify(message, title);
   }
 }

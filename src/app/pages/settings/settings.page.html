@@ -1,4 +1,4 @@
-<ion-content class="lavender-content">
+<ion-content class="lavender-content settings-screen">
   <div class="lavender-container">
     
     <app-global-header>
@@ -49,7 +49,11 @@
       </div>
 
       <div class="section-content section-content--trusted-tight" *ngIf="expandedSections['contacts']">
-        <div class="contacts-section contacts-section--trusted-family" *ngIf="canManageTrustedFamily">
+        <div class="loading-container alala-page-loading trusted-family-section-loading" *ngIf="trustedFamilySectionLoading">
+          <ion-spinner name="crescent"></ion-spinner>
+          <p>Loading trusted family…</p>
+        </div>
+        <div class="contacts-section contacts-section--trusted-family" *ngIf="canManageTrustedFamily && !trustedFamilySectionLoading">
           <p class="trusted-family-empty" *ngIf="patientsForTrustedFamily.length === 0">
             Add a patient from the <strong>Patients</strong> tab first.
           </p>
@@ -63,7 +67,7 @@
                 </div>
               </div>
               <div class="trusted-family-context__body">
-                <span class="trusted-family-context__eyebrow">Youâ€™re inviting for</span>
+                <span class="trusted-family-context__eyebrow">You're inviting for</span>
                 <span class="trusted-family-context__name">{{ trustedFamilyPatientLabel }}</span>
                 <button type="button" class="trusted-family-context__link" (click)="confirmGoToPatientsForSwitch()">
                   Switch patient in Patients tab
@@ -85,7 +89,7 @@
           <div class="trusted-family-send" *ngIf="trustedFamilyPatientId">
             <p class="trusted-family-send__steps">
               <strong>1.</strong> Type their email or phone, the same one they used for ALALA.<br />
-              <strong>2.</strong> Tap send. Theyâ€™ll see the request and can accept.<br />
+              <strong>2.</strong> Tap send. They'll see the request and can accept.<br />
               <strong>Tip:</strong> Each patient also has a permanent access code on <strong>Patient Profile</strong>; trusted family can enter that code on <strong>My Patients</strong> to request access (you approve or decline).
             </p>
 
@@ -180,7 +184,7 @@
         </div>
         <div class="option-content">
           <div class="option-title">Delete patient account</div>
-          <div class="option-subtitle">Permanent — only if you created this patient</div>
+          <div class="option-subtitle">This will permanently delete the patient's account.</div>
         </div>
         <ion-icon name="chevron-forward-outline" class="option-arrow"></ion-icon>
       </div>
@@ -196,7 +200,7 @@
         </div>
         <div class="option-content">
           <div class="option-title">Remove access</div>
-          <div class="option-subtitle">Leave this patient’s shared access (does not delete their account)</div>
+          <div class="option-subtitle">Leave this patient's shared access</div>
         </div>
         <ion-icon name="chevron-forward-outline" class="option-arrow"></ion-icon>
       </div>

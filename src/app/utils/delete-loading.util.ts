@@ -8,6 +8,7 @@ async function withBlockingSpinner<T>(
   const loading = await loadingCtrl.create({
     message,
     spinner: 'crescent',
+    cssClass: 'alala-app-loading',
     backdropDismiss: false,
   });
   await loading.present();

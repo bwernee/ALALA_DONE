@@ -8,7 +8,8 @@ import {
   filterSessionsForOverallStats,
 } from '../../utils/game-category-stats';
 import { buildStatsPayloadForFirebase } from '../../utils/sync-user-progress-stats';
-import { ToastController, AlertController } from '@ionic/angular';
+import { AlertController } from '@ionic/angular';
+import { ConfirmService } from '../../services/confirm.service';
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 import { PatientModeService } from '../../services/patient-mode.service';
 
@@ -30,7 +31,7 @@ export class ProgressPage implements OnInit, OnDestroy {
   
   chart: any;
   chartLoaded = false;
-  isLoading = false;
+  isLoading = true;
 
   isFirebaseConnected: boolean = false;
   dataSource: string = 'Loading...';
@@ -63,7 +64,7 @@ export class ProgressPage implements OnInit, OnDestroy {
 
   constructor(
     private firebaseService: FirebaseService,
-    private toastController: ToastController,
+    private confirmService: ConfirmService,
     private cdr: ChangeDetectorRef,
     private router: Router,
     private alertCtrl: AlertController,
@@ -462,24 +463,7 @@ export class ProgressPage implements OnInit, OnDestroy {
   }
 
   async showConfirmationToast() {
-    const toast = await this.toastController.create({
-      message: 'Date range saved successfully!',
-      duration: 2000,
-      position: 'top',
-      color: 'success',
-      cssClass: 'custom-toast',
-      buttons: [
-        {
-          text: '',
-          role: 'cancel',
-          handler: () => {
-            
-          }
-        }
-      ]
-    });
-    
-    await toast.present();
+    await this.confirmService.notify('Date range saved successfully.', 'Saved');
   }
 
   getDateRangeText(): string {
@@ -924,7 +908,7 @@ export class ProgressPage implements OnInit, OnDestroy {
 
 
   async loadProgressData() {
-    this.isLoading = false;
+    this.isLoading = true;
     try {
       const sessions = await this.fetchGameSessions() || [];
       this.calculateOverallStats(sessions);
@@ -942,6 +926,8 @@ export class ProgressPage implements OnInit, OnDestroy {
     } catch (error) {
       console.error('Error loading progress data:', error);
       this.dataSource = 'Error';
+    } finally {
+      this.isLoading = false;
     }
   }
 

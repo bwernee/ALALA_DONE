@@ -38,16 +38,13 @@
       </div>
     </app-global-header>
     
-    <div class="cute-card form-card" *ngIf="fromCategoryMatch && !isMemoryRecallPictureMode">
-      <div class="card-header">
+    <div class="cute-card form-card form-card--compact" *ngIf="fromCategoryMatch && !isMemoryRecallPictureMode">
+      <div class="card-header card-header--inline">
         <div class="header-content">
           <div class="header-icon" aria-hidden="true">
             <ion-icon name="layers-outline"></ion-icon>
           </div>
-          <div class="header-text">
-            <h2>Category</h2>
-            <p>Choose where this memory belongs</p>
-          </div>
+          <h2 class="header-title">Category</h2>
         </div>
       </div>
       <div class="card-body">
@@ -67,28 +64,32 @@
       </div>
     </div>
 
-    <div class="cute-card form-card" *ngIf="activeTarget === 'builtin' && !fromCategoryMatch && !isMemoryRecallPictureMode">
-      <div class="card-header">
+    <div class="cute-card form-card form-card--compact" *ngIf="activeTarget === 'builtin' && !fromCategoryMatch && !isMemoryRecallPictureMode">
+      <div class="card-header card-header--inline">
         <div class="header-content">
           <div class="header-icon" aria-hidden="true">
             <ion-icon name="layers-outline"></ion-icon>
           </div>
-          <div class="header-text">
-            <h2>Category</h2>
-            <p>Built-in memory set</p>
-          </div>
+          <h2 class="header-title">Category</h2>
+          <span class="category-inline-value">{{ category | titlecase }}</span>
         </div>
-      </div>
-      <div class="card-body">
-        <ion-item class="lavender-item category-fixed">
-          <ion-label>Category</ion-label>
-          <ion-label slot="end" class="category-value">{{ category | titlecase }}</ion-label>
-        </ion-item>
       </div>
     </div>
 
     
-    <div class="custom-categories-lavender" *ngIf="activeTarget === 'custom' && !fromCategoryMatch && !isMemoryRecallPictureMode">
+    <div class="cute-card form-card form-card--compact" *ngIf="activeTarget === 'custom' && categoryLocked && !fromCategoryMatch && !isMemoryRecallPictureMode">
+      <div class="card-header card-header--inline">
+        <div class="header-content">
+          <div class="header-icon" aria-hidden="true">
+            <ion-icon name="layers-outline"></ion-icon>
+          </div>
+          <h2 class="header-title">Category</h2>
+          <span class="category-inline-value">{{ lockedCategoryLabel }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="custom-categories-lavender" *ngIf="activeTarget === 'custom' && !fromCategoryMatch && !isMemoryRecallPictureMode && !categoryLocked">
       <div class="categories-title">Choose Category</div>
       <div class="categories-grid">
         <div 
@@ -103,21 +104,17 @@
     </div>
 
     
-    <div class="cute-card form-card">
-      <div class="card-header">
+    <div class="cute-card form-card form-card--compact">
+      <div class="card-header card-header--inline">
         <div class="header-content">
           <div class="header-icon" aria-hidden="true">
             <ion-icon name="person-outline"></ion-icon>
           </div>
-          <div class="header-text">
-            <h2>Name</h2>
-            <p *ngIf="!isMemoryRecallPictureMode">What should we call this memory?</p>
-            <p *ngIf="isMemoryRecallPictureMode">Short label so you can tell pictures apart (optional for the game)</p>
-          </div>
+          <h2 class="header-title">Name</h2>
         </div>
       </div>
-      <div class="card-body">
-        <ion-item class="lavender-item">
+      <div class="card-body card-body--tight">
+        <ion-item class="lavender-item lavender-item--plain" lines="none">
           <ion-input [(ngModel)]="name" placeholder="Enter name..." required></ion-input>
         </ion-item>
       </div>
@@ -138,45 +135,37 @@
       </div>
       <div class="card-body">
       
-        <div class="photo-container-lavender">
-          <div class="photo-frame-lavender" [class.has-image]="image" (click)="image ? null : takePhoto()">
-            <ng-container *ngIf="image; else photoPlaceholderLavender">
-              <img [src]="image" alt="Preview" class="photo-preview-lavender" />
-              <div class="photo-overlay-lavender">
-                <div class="overlay-actions">
-                  <ion-button fill="clear" size="small" (click)="takePhoto()" class="overlay-btn">
-                    <ion-icon name="camera-outline"></ion-icon>
-                  </ion-button>
-                  <ion-button fill="clear" size="small" (click)="selectImage()" class="overlay-btn">
-                    <ion-icon name="image-outline"></ion-icon>
-                  </ion-button>
-                </div>
-              </div>
-            </ng-container>
-            <ng-template #photoPlaceholderLavender>
-              <div class="photo-placeholder-lavender">
-                <div class="placeholder-icon">
-                  <ion-icon name="camera-outline"></ion-icon>
-                </div>
-                <div class="placeholder-text">
-                  <span class="main-text">Tap to add photo</span>
-                  <span class="sub-text">Camera or Gallery</span>
-                </div>
-              </div>
-            </ng-template>
+        <ng-container *ngIf="image; else photoPickBlock">
+          <div class="flashcard-photo-ready">
+            <div class="flashcard-photo-ready__thumb-wrap">
+              <img [src]="image" alt="" class="flashcard-photo-ready__thumb" decoding="async" />
+            </div>
+            <div class="flashcard-photo-ready__copy">
+              <p class="flashcard-photo-ready__title">Photo ready</p>
+              <ion-button
+                class="flashcard-photo-ready__change"
+                fill="clear"
+                size="small"
+                (click)="openPhotoSourceMenu($event)">
+                Choose a different photo
+              </ion-button>
+            </div>
           </div>
-        </div>
-      
-        <div class="photo-actions-lavender">
-          <ion-button expand="block" fill="outline" (click)="takePhoto()" class="action-btn camera-btn">
-            <ion-icon slot="start" name="camera"></ion-icon>
-            Camera
-          </ion-button>
-          <ion-button expand="block" fill="outline" (click)="selectImage()" class="action-btn gallery-btn">
-            <ion-icon slot="start" name="image"></ion-icon>
-            Gallery
-          </ion-button>
-        </div>
+        </ng-container>
+
+        <ng-template #photoPickBlock>
+          <div class="photo-actions-lavender photo-actions-lavender--only">
+            <ion-button expand="block" fill="outline" (click)="takePhoto()" class="action-btn camera-btn">
+              <ion-icon slot="start" name="camera"></ion-icon>
+              Take Photo
+            </ion-button>
+            <ion-button expand="block" fill="outline" (click)="selectImage()" class="action-btn gallery-btn">
+              <ion-icon slot="start" name="image"></ion-icon>
+              Choose Photo
+            </ion-button>
+          </div>
+        </ng-template>
+
       </div>
     </div>
 
@@ -240,9 +229,11 @@
           fill="outline" 
           (click)="selectAudio()"
           *ngIf="!isRecording"
+          [disabled]="audioUploading"
           class="upload-btn">
-          <ion-icon slot="start" name="musical-notes"></ion-icon>
-          Upload Audio
+          <ion-spinner *ngIf="audioUploading" name="crescent" slot="start"></ion-spinner>
+          <ion-icon *ngIf="!audioUploading" slot="start" name="musical-notes"></ion-icon>
+          {{ audioUploading ? 'Processing audio…' : 'Upload Audio' }}
         </ion-button>
       </div>
 
@@ -251,10 +242,11 @@
           <div class="pulse-dot"></div>
           <span class="recording-text">Recording...</span>
         </div>
-        <div class="timer-display">
+        <div class="timer-display" [class.timer-display--warn]="recordingApproachingLimit">
           <ion-icon name="time-outline"></ion-icon>
           <span class="timer-text">{{ recordingTime }}</span>
         </div>
+        <p class="recording-limit-hint" *ngIf="recordingApproachingLimit">Almost at 60 seconds</p>
       </div>
 
       
@@ -299,7 +291,15 @@
     
     <div class="cute-card form-card form-card--actions">
       <div class="card-body">
-        <div class="save-section">
+        <div class="save-section save-section--stacked">
+          <ion-button
+            fill="outline"
+            class="flashcard-cancel-btn"
+            expand="block"
+            (click)="onBack()"
+            [disabled]="isSaving">
+            Cancel
+          </ion-button>
           <ion-button
             expand="block"
             class="save-flashcard-btn"

@@ -14,7 +14,7 @@ import { Location } from '@angular/common';
   standalone: false
 })
 export class CategoryPerformancePage implements OnInit {
-  isLoading = false;
+  isLoading = true;
   categoryStats: any[] = emptyCategoryStatsRows();
 
   readonly isRecordStatCategory = isRecordStatCategoryUtil;
@@ -30,6 +30,7 @@ export class CategoryPerformancePage implements OnInit {
   }
 
   async loadCategoryStats() {
+    this.isLoading = true;
     try {
       const sessions = await this.firebaseService.getUserGameSessions();
       this.calculateCategoryStats(sessions);
@@ -43,6 +44,8 @@ export class CategoryPerformancePage implements OnInit {
         const sessions = JSON.parse(sessionsData);
         this.calculateCategoryStats(sessions);
       }
+    } finally {
+      this.isLoading = false;
     }
   }
 

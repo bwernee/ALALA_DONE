@@ -36,6 +36,7 @@ import { FirebaseService } from '../../services/firebase.service';
 import { MediaService } from '../../services/media.service';
 import { ConfirmService } from '../../services/confirm.service';
 import { withDeletingSpinner, withSavingSpinner } from '../../utils/delete-loading.util';
+import { runAfterOverlayDismiss } from '../../utils/native-media-acquire.util';
 import { Location } from '@angular/common';
 import { CloudinaryService } from '../../services/cloudinary.service';
 
@@ -83,10 +84,9 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   
   @ViewChild('cameraInput') cameraInput!: ElementRef<HTMLInputElement>;
   @ViewChild('uploadInput') uploadInput!: ElementRef<HTMLInputElement>;
-  @ViewChild('reels') reelsEl?: ElementRef<HTMLElement>;
   @ViewChildren('vidRef') vidRefs!: QueryList<ElementRef<HTMLVideoElement>>;
   @ViewChild('detailVideoRef') detailVideoRef!: ElementRef<HTMLVideoElement>;
-  @ViewChildren('reelVideo') reelVideoRefs!: QueryList<ElementRef<HTMLVideoElement>>;
+  @ViewChild('reelsFeed') reelsFeedRef?: ElementRef<HTMLElement>;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // UI STATE
@@ -107,6 +107,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   /** Preview before save (required after pick/record). */
   showVideoPreviewModal = false;
   previewVideoUrl: string | null = null;
+  previewPosterUrl: string | null = null;
+  previewVideoLoading = true;
 
   /** Title step after preview confirm (optional title, empty by default). */
   showUploadTitleModal = false;
@@ -114,6 +116,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   private pendingUploadFile: File | null = null;
   private previewObjectUrl: string | null = null;
   private pendingVideoSource: 'camera' | 'upload' | null = null;
+  /** Persists through async duration check (pendingVideoSource may be cleared earlier). */
+  private videoAcquireSource: 'camera' | 'upload' | null = null;
   uploadInProgress = false;
   
   /** Listener for patient mode changes */
@@ -189,8 +193,10 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   showReelsMenu = false;
   reelsActiveCurrent = 0;
   reelsActiveDuration = 0;
-  private reelsSnapTimer: any = null;
-  private isSnappingReels = false;
+  /** Active reel: video frame is ready (hide poster). */
+  reelActiveVideoReady = false;
+  private reelsTouchStartY = 0;
+  private reelsTouchStartTime = 0;
   reelsIsRenaming = false;
   reelsRenameValue = '';
   
@@ -212,7 +218,9 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   
   /** Set of selected video IDs */
   selectedVideos: Set<string> = new Set();
-  showHeaderMenuModal = false;
+  showHeaderMenu = false;
+  readonly videosPageSize = 7;
+  visibleVideoCount = 7;
 
   /** Row “⋯” menu (list layout): which video id’s menu is open. */
   openRowMenuVideoId: string | null = null;
@@ -262,23 +270,51 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     private confirmService: ConfirmService,
   ) {}
 
+  get visibleVideos(): VideoView[] {
+    return this.videos.slice(0, this.visibleVideoCount);
+  }
+
+  get showVideosListToggle(): boolean {
+    return this.videos.length > this.videosPageSize;
+  }
+
+  get videosListToggleLabel(): string {
+    return this.visibleVideoCount < this.videos.length ? 'Show more' : 'Show less';
+  }
+
+  toggleVideosList(): void {
+    if (this.visibleVideoCount < this.videos.length) {
+      this.visibleVideoCount = Math.min(this.visibleVideoCount + this.videosPageSize, this.videos.length);
+    } else {
+      this.visibleVideoCount = Math.min(this.videosPageSize, this.videos.length);
+    }
+    this.cdr.detectChanges();
+  }
+
   openHeaderMenu(ev?: Event) {
-    try { ev?.stopPropagation(); } catch {}
-    this.showHeaderMenuModal = true;
+    try {
+      ev?.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    this.showHeaderMenu = !this.showHeaderMenu;
     this.cdr.detectChanges();
   }
 
   closeHeaderMenu() {
-    this.showHeaderMenuModal = false;
+    this.showHeaderMenu = false;
     this.cdr.detectChanges();
   }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(ev: MouseEvent): void {
-    if (!this.openRowMenuVideoId) return;
     const t = ev.target as HTMLElement | null;
-    if (t?.closest?.('.video-list__actions')) return;
-    this.openRowMenuVideoId = null;
+    if (this.openRowMenuVideoId && !t?.closest?.('.video-list__actions')) {
+      this.openRowMenuVideoId = null;
+    }
+    if (this.showHeaderMenu && !t?.closest?.('.header-menu-wrap')) {
+      this.showHeaderMenu = false;
+    }
     this.cdr.detectChanges();
   }
 
@@ -299,12 +335,23 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
-  onVideoListRowActivate(index: number, ev: MouseEvent): void {
+  trackReelVideo(_index: number, v: VideoView): string {
+    return v.id || String(_index);
+  }
+
+  onVideoListRowActivate(video: VideoView, ev: MouseEvent): void {
+    try {
+      ev.stopPropagation();
+    } catch {
+      /* ignore */
+    }
     const el = ev.target as HTMLElement | null;
     if (el?.closest?.('.video-list__actions')) return;
     if (el?.closest?.('.video-list__pick')) return;
+    const index = this.videos.findIndex(v => v.id === video?.id);
+    if (index < 0) return;
     if (this.isSelectionMode) {
-      const id = this.videos[index]?.id;
+      const id = video?.id;
       if (id) this.toggleVideoSelection(id);
       return;
     }
@@ -373,7 +420,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.editVideo(video);
   }
 
-  async onRowVideoDelete(_video: VideoView, index: number, ev: Event): Promise<void> {
+  async onRowVideoDelete(video: VideoView, ev: Event): Promise<void> {
     try {
       ev.stopPropagation();
     } catch {
@@ -381,6 +428,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     }
     this.closeRowVideoMenu();
     if (this.isPatientMode) return;
+    const index = this.videos.findIndex(v => v.id === video?.id);
+    if (index < 0) return;
     await this.deleteVideoFromGallery(index);
   }
 
@@ -467,6 +516,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.setVideoReelsBodyClass(false);
     this.stopAllPatientGridVideos();
     this.clearVideoPreview();
     // Remove event listeners
@@ -565,6 +615,9 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
       // Update the list (sorted newest-first)
       this.videos = firebaseVideos.sort((a, b) => b.createdAt - a.createdAt);
+      if (this.visibleVideoCount > this.videos.length) {
+        this.visibleVideoCount = Math.min(this.videosPageSize, this.videos.length);
+      }
       
       // Rebuild the display list
       this.rebuildDisplay();
@@ -727,7 +780,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   /** Get reels container height */
   private reelsHeight(): number {
-    return this.reelsEl?.nativeElement.clientHeight || 0;
+    return window.innerHeight || 0;
   }
 
   /** Handle scroll end */
@@ -739,12 +792,11 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   /** Handle when scrolling settles (snap to a page) */
   private onScrollSettled() {
-    const el = this.reelsEl?.nativeElement;
-    if (!el) return;
+    return;
     const h = this.reelsHeight();
     if (h <= 0) return;
 
-    const page = Math.round(el.scrollTop / h);
+    const page = 0;
     const n = this.videos.length;
 
     if (n > 1) {
@@ -758,17 +810,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /** Jump to a specific page (instant, no animation) */
-  private jumpToPage(page: number) {
-    const el = this.reelsEl?.nativeElement;
-    const h = this.reelsHeight();
-    if (!el || h <= 0) return;
-    
-    this.isJumping = true;
-    el.scrollTo({ top: page * h, behavior: 'auto' });
-    this.currentDisplayIndex = page;
-    this.autoplayVisible(page);
-    
-    setTimeout(() => { this.isJumping = false; }, 0);
+  private jumpToPage(_page: number) {
+    /* Legacy scroll carousel — reels viewer uses single-video swipe now. */
   }
 
   /** Autoplay the visible video and pause the others */
@@ -803,41 +846,66 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
     // Wait for modal to close so Android keeps the user-gesture chain for camera/upload.
     window.setTimeout(() => {
-      void this.beginVideoAcquisition(which);
+      if (which === 'camera') {
+        void this.promptCamera60SecondLimitThenRecord();
+      } else {
+        void this.promptUpload60SecondLimitThenPick();
+      }
     }, 320);
   }
 
-  /** Hidden file inputs after camera/upload choice (web and native). */
-  async onFilePicked(event: Event, source: 'camera' | 'upload') {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    this.pendingVideoSource = source;
-    await this.onVideoFileReady(file);
-    this.pendingVideoSource = null;
+  /** Warn before opening the camera that videos must be 60 seconds or less. */
+  private async promptCamera60SecondLimitThenRecord(): Promise<void> {
+    const proceed = await this.confirmService.confirm({
+      title: '60-second limit',
+      message:
+        'Please record a video that is 60 seconds or less. Do not exceed this limit.',
+      confirmText: 'Continue',
+      cancelText: 'Cancel',
+    });
+    if (!proceed) return;
+    runAfterOverlayDismiss(() => void this.beginVideoAcquisition('camera'));
+  }
+
+  /** Warn before gallery upload that videos must be 60 seconds or less. */
+  private async promptUpload60SecondLimitThenPick(): Promise<void> {
+    const proceed = await this.confirmService.confirm({
+      title: '60-second limit',
+      message:
+        'Please choose a video that is 60 seconds or less. Do not exceed this limit.',
+      confirmText: 'Continue',
+      cancelText: 'Cancel',
+    });
+    if (!proceed) return;
+    runAfterOverlayDismiss(() => void this.beginVideoAcquisition('upload'));
   }
 
   private async beginVideoAcquisition(which: 'camera' | 'upload'): Promise<void> {
     try {
+      this.videoAcquireSource = which;
       this.pendingVideoSource = which;
       const file =
         which === 'camera'
           ? await this.acquireVideoFromCamera()
           : await this.acquireVideoUpload();
       if (!file) {
-        this.pendingVideoSource = null;
+        this.clearVideoAcquireSource();
         return;
       }
-      await this.onVideoFileReady(file);
-      this.pendingVideoSource = null;
+      const accepted = await this.onVideoFileReady(file);
+      if (accepted) {
+        this.clearVideoAcquireSource();
+      }
     } catch (error) {
-      this.pendingVideoSource = null;
-      if (this.isUserCancelled(error)) return;
-      if (this.isVideoTooLongError(error)) {
-        await this.showVideoDurationError();
+      if (this.isUserCancelled(error)) {
+        this.clearVideoAcquireSource();
         return;
       }
+      if (this.isVideoTooLongError(error)) {
+        await this.showVideoDurationError(which);
+        return;
+      }
+      this.clearVideoAcquireSource();
       console.error('Video acquisition failed:', error);
       const msg = this.describeAcquisitionError(error, which);
       await this.notifyUser(msg, "Couldn't open");
@@ -957,8 +1025,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  private async onVideoFileReady(file: File): Promise<void> {
-    if (this.uploadInProgress) return;
+  private async onVideoFileReady(file: File): Promise<boolean> {
+    if (this.uploadInProgress) return false;
 
     const loader = await this.loadingCtrl.create({
       message: 'Checking video…',
@@ -968,14 +1036,24 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
     try {
       const ok = await this.validateVideoFile(file);
-      if (!ok) return;
+      if (!ok) return false;
 
       this.clearVideoPreview();
       this.pendingUploadFile = file;
       this.previewObjectUrl = URL.createObjectURL(file);
       this.previewVideoUrl = this.previewObjectUrl;
+      this.previewVideoLoading = true;
+      this.previewPosterUrl = this.placeholderDataUrl;
       this.showVideoPreviewModal = true;
       this.cdr.detectChanges();
+
+      void this.generateThumbnailFromVideo(this.previewObjectUrl).then((poster) => {
+        if (poster) {
+          this.previewPosterUrl = poster;
+          this.cdr.detectChanges();
+        }
+      });
+      return true;
     } finally {
       try {
         await loader.dismiss();
@@ -1000,9 +1078,22 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
+  onPreviewVideoLoadStart(): void {
+    this.previewVideoLoading = true;
+    this.cdr.detectChanges();
+  }
+
+  onPreviewVideoReady(): void {
+    if (!this.previewVideoLoading) return;
+    this.previewVideoLoading = false;
+    this.cdr.detectChanges();
+  }
+
   private clearVideoPreview(): void {
     this.showVideoPreviewModal = false;
     this.previewVideoUrl = null;
+    this.previewPosterUrl = null;
+    this.previewVideoLoading = true;
     if (this.previewObjectUrl) {
       try {
         URL.revokeObjectURL(this.previewObjectUrl);
@@ -1147,18 +1238,83 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  /** Show an error alert when the video is too long (before preview). */
-  private async showVideoDurationError() {
-    await this.confirmService.notify('Video must be 60 seconds or less', 'Please check');
+  /** Video exceeds 60s — offer to re-record (camera) or pick another file (upload). */
+  private async showVideoDurationError(fallbackSource?: 'camera' | 'upload' | null): Promise<void> {
+    const source =
+      fallbackSource ?? this.videoAcquireSource ?? this.pendingVideoSource;
+    const isCamera = source !== 'upload';
+    const recordAgain = await this.confirmService.confirm({
+      title: 'Video too long',
+      message: 'Your video exceeds the 60-second limit.',
+      confirmText: isCamera ? 'Record Again' : 'Choose Another Video',
+      cancelText: 'Cancel',
+    });
+    if (!recordAgain) {
+      this.clearVideoAcquireSource();
+      return;
+    }
+    const retry: 'camera' | 'upload' = isCamera ? 'camera' : 'upload';
+    this.videoAcquireSource = retry;
+    this.pendingVideoSource = retry;
+    runAfterOverlayDismiss(() => void this.beginVideoAcquisition(retry));
+  }
+
+  private clearVideoAcquireSource(): void {
+    this.videoAcquireSource = null;
+    this.pendingVideoSource = null;
+  }
+
+  private resolveVideoPlayUrl(v: VideoView | null | undefined): string {
+    if (!v) return '';
+    const raw = v.src || (v as { videoUrl?: string }).videoUrl || '';
+    return String(raw || '').trim();
+  }
+
+  private setVideoReelsBodyClass(open: boolean): void {
+    try {
+      document.body.classList.toggle('video-reels-open', open);
+    } catch {
+      /* ignore */
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
   // REELS VIEWER
   // ═══════════════════════════════════════════════════════════════════════════════
 
+  get activeReel(): VideoView | null {
+    return this.videos[this.reelsActiveIndex] ?? null;
+  }
+
+  get activeReelSrc(): string {
+    const v = this.activeReel;
+    if (!v) return '';
+    const url = this.resolveVideoPlayUrl(v);
+    if (url && !v.src?.trim()) {
+      v.src = url;
+    }
+    return url;
+  }
+
+  get activeReelPoster(): string {
+    return this.activeReel?.poster || this.placeholderDataUrl;
+  }
+
   openReelsAt(index: number): void {
+    if (!this.videos.length) return;
+    const clamped = Math.max(0, Math.min(index, this.videos.length - 1));
+    const video = this.videos[clamped];
+    const playUrl = this.resolveVideoPlayUrl(video);
+    if (!playUrl) {
+      void this.notifyUser('This video is not available yet.', "Couldn't open");
+      return;
+    }
+    if (!video.src?.trim()) {
+      video.src = playUrl;
+    }
     this.stopAllPatientGridVideos();
-    this.reelsActiveIndex = Math.max(0, Math.min(index, this.videos.length - 1));
+    this.pauseActiveReel();
+    this.reelsActiveIndex = clamped;
     this.reelsUserPaused = false;
     this.reelsIsPlaying = true;
     this.reelsMuted = false;
@@ -1167,75 +1323,71 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.reelsActiveDuration = 0;
     this.reelsIsRenaming = false;
     this.reelsRenameValue = '';
+    this.reelActiveVideoReady = false;
     this.showReels = true;
+    this.setVideoReelsBodyClass(true);
     this.cdr.detectChanges();
+    this.zone.run(() => {
+      this.scrollReelsToIndex(clamped);
+      this.syncReelPlayback();
+    });
+  }
 
-    setTimeout(() => {
-      const feed = this.reelsEl?.nativeElement;
-      if (!feed) return;
-      const h = feed.clientHeight || window.innerHeight;
-      feed.scrollTo({ top: this.reelsActiveIndex * h, behavior: 'auto' });
-      // Ensure reels have audio by default (gallery previews are the muted ones).
-      try {
-        this.reelVideoRefs?.forEach((r) => (r.nativeElement.muted = false));
-      } catch {}
-      this.syncReelsPlayback();
-    }, 0);
+  private scrollReelsToIndex(index: number): void {
+    const feed = this.reelsFeedRef?.nativeElement;
+    if (!feed) return;
+    const section = feed.querySelector(`[data-reel-index="${index}"]`) as HTMLElement | null;
+    if (section) {
+      section.scrollIntoView({ block: 'start', behavior: 'auto' });
+    } else {
+      const h = feed.clientHeight || 1;
+      feed.scrollTop = index * h;
+    }
   }
 
   closeReels(): void {
-    // Make close feel instant: hide first, then pause/cleanup next frame.
     this.stopAllPatientGridVideos();
+    this.setVideoReelsBodyClass(false);
     this.showReels = false;
     this.showReelsMenu = false;
     this.openRowMenuVideoId = null;
     this.reelsIsRenaming = false;
     this.reelsRenameValue = '';
-    if (this.reelsSnapTimer) {
-      clearTimeout(this.reelsSnapTimer);
-      this.reelsSnapTimer = null;
-    }
+    this.reelActiveVideoReady = false;
     this.cdr.detectChanges();
-    requestAnimationFrame(() => this.pauseAllReels());
+    requestAnimationFrame(() => this.pauseActiveReel());
   }
 
   onReelsFeedScroll(): void {
-    this.syncReelsPlayback();
-
-    // Force a clean snap so you never see prev/next "slivers".
-    // Some mobile browsers still allow partial overscroll even with CSS scroll-snap.
-    if (this.reelsSnapTimer) clearTimeout(this.reelsSnapTimer);
-    this.reelsSnapTimer = setTimeout(() => {
-      this.snapReelsNow();
-    }, 120);
-  }
-
-  snapReelsNow(): void {
     if (!this.showReels) return;
-    if (this.isSnappingReels) return;
-    this.isSnappingReels = true;
-    try {
-      const feed = this.reelsEl?.nativeElement;
-      if (!feed) return;
-      const h = feed.getBoundingClientRect().height || feed.clientHeight || window.innerHeight;
-      if (h <= 0) return;
-      const maxIdx = Math.max(0, this.videos.length - 1);
-      const idx = Math.max(0, Math.min(Math.round(feed.scrollTop / h), maxIdx));
-      // Use auto snap to avoid bounce “peeking” at rest.
-      feed.scrollTo({ top: idx * h, behavior: 'auto' });
-    } catch {
-      // ignore
-    } finally {
-      // release next frame
-      requestAnimationFrame(() => {
-        this.isSnappingReels = false;
-      });
-    }
+    const feed = this.reelsFeedRef?.nativeElement;
+    if (!feed) return;
+    const h = feed.clientHeight;
+    if (!h) return;
+    const next = Math.max(0, Math.min(Math.round(feed.scrollTop / h), this.videos.length - 1));
+    if (next === this.reelsActiveIndex) return;
+    this.reelsActiveIndex = next;
+    this.reelsUserPaused = false;
+    this.reelsIsPlaying = true;
+    this.reelsActiveCurrent = 0;
+    this.reelsActiveDuration = 0;
+    this.reelActiveVideoReady = false;
+    this.showReelsMenu = false;
+    this.reelsIsRenaming = false;
+    this.syncReelPlayback();
+    this.cdr.detectChanges();
   }
 
-  toggleReelMute(_: number): void {
+  onActiveReelVideoReady(): void {
+    if (!this.showReels) return;
+    this.reelActiveVideoReady = true;
+    this.cdr.detectChanges();
+  }
+
+  toggleReelMute(): void {
     this.reelsMuted = !this.reelsMuted;
-    this.reelVideoRefs?.forEach((r) => (r.nativeElement.muted = this.reelsMuted));
+    const v = this.getActiveReelVideoEl();
+    if (v) v.muted = this.reelsMuted;
   }
 
   toggleReelsPlayPause(ev?: Event): void {
@@ -1244,7 +1396,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     } catch {
       /* noop */
     }
-    const v = this.reelVideoRefs?.get(this.reelsActiveIndex)?.nativeElement;
+    const v = this.getActiveReelVideoEl();
     if (!v) return;
     if (v.paused) {
       this.reelsUserPaused = false;
@@ -1266,8 +1418,8 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  onReelPlayStateChange(index: number, playing: boolean): void {
-    if (!this.showReels || index !== this.reelsActiveIndex) return;
+  onReelPlayStateChange(playing: boolean): void {
+    if (!this.showReels) return;
     this.reelsIsPlaying = playing;
     if (playing) this.reelsUserPaused = false;
     this.cdr.detectChanges();
@@ -1329,20 +1481,18 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     return `${mm}:${ss}`;
   }
 
-  onReelLoadedMeta(i: number): void {
+  onReelLoadedMeta(): void {
     if (!this.showReels) return;
-    if (i !== this.reelsActiveIndex) return;
-    const v = this.reelVideoRefs?.get(i)?.nativeElement;
+    const v = this.getActiveReelVideoEl();
     if (!v) return;
     this.reelsActiveDuration = isFinite(v.duration) ? (v.duration || 0) : 0;
     if (this.reelsActiveCurrent > this.reelsActiveDuration) this.reelsActiveCurrent = 0;
     this.cdr.detectChanges();
   }
 
-  onReelTimeUpdate(i: number): void {
+  onReelTimeUpdate(): void {
     if (!this.showReels) return;
-    if (i !== this.reelsActiveIndex) return;
-    const v = this.reelVideoRefs?.get(i)?.nativeElement;
+    const v = this.getActiveReelVideoEl();
     if (!v) return;
     this.reelsActiveCurrent = v.currentTime || 0;
     if (!this.reelsActiveDuration && isFinite(v.duration)) {
@@ -1352,7 +1502,7 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   onReelsSeek(ev: CustomEvent): void {
     const value = Number((ev.detail as any)?.value ?? 0);
-    const v = this.reelVideoRefs?.get(this.reelsActiveIndex)?.nativeElement;
+    const v = this.getActiveReelVideoEl();
     if (!v) return;
     try {
       v.currentTime = Math.max(0, Math.min(value, isFinite(v.duration) ? v.duration : value));
@@ -1360,30 +1510,53 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     } catch {}
   }
 
-  private pauseAllReels(): void {
-    this.reelVideoRefs?.forEach((r) => {
-      try { r.nativeElement.pause(); } catch {}
+  private getActiveReelVideoEl(): HTMLVideoElement | null {
+    const feed = this.reelsFeedRef?.nativeElement;
+    if (!feed) return null;
+    const section = feed.querySelector(`[data-reel-index="${this.reelsActiveIndex}"]`);
+    return (section?.querySelector('video') as HTMLVideoElement | null) ?? null;
+  }
+
+  private pauseActiveReel(): void {
+    const feed = this.reelsFeedRef?.nativeElement;
+    if (!feed) return;
+    feed.querySelectorAll('video').forEach(el => {
+      try {
+        (el as HTMLVideoElement).pause();
+      } catch {
+        /* noop */
+      }
     });
   }
 
-  private syncReelsPlayback(): void {
-    const feed = this.reelsEl?.nativeElement;
-    if (!feed) return;
-    const h = feed.clientHeight || window.innerHeight;
-    const idx = Math.max(0, Math.min(Math.round(feed.scrollTop / Math.max(h, 1)), this.videos.length - 1));
-    const indexChanged = idx !== this.reelsActiveIndex;
-    this.reelsActiveIndex = idx;
-    if (indexChanged) {
-      this.reelsUserPaused = false;
-      this.reelsActiveCurrent = 0;
-      this.reelsActiveDuration = 0;
+  private syncReelPlayback(attempt = 0): void {
+    if (!this.showReels) return;
+    const feed = this.reelsFeedRef?.nativeElement;
+    if (!feed) {
+      if (attempt < 24) {
+        requestAnimationFrame(() => this.syncReelPlayback(attempt + 1));
+      }
+      return;
     }
-
-    this.reelVideoRefs?.forEach((r, i) => {
-      const v = r.nativeElement;
+    const sections = feed.querySelectorAll<HTMLElement>('.reel');
+    if (!sections.length) {
+      if (attempt < 24) {
+        requestAnimationFrame(() => this.syncReelPlayback(attempt + 1));
+      }
+      return;
+    }
+    sections.forEach((section, i) => {
+      const v = section.querySelector('video') as HTMLVideoElement | null;
+      if (!v) return;
+      const video = this.videos[i];
+      const url = this.resolveVideoPlayUrl(video);
+      if (url && v.getAttribute('src') !== url) {
+        v.src = url;
+      }
       v.muted = this.reelsMuted;
       v.playsInline = true;
-      if (i === idx) {
+      (v as HTMLVideoElement & { webkitPlaysinline?: boolean }).webkitPlaysinline = true;
+      if (i === this.reelsActiveIndex) {
         if (this.reelsUserPaused) {
           try {
             v.pause();
@@ -1391,22 +1564,26 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
             /* noop */
           }
           this.reelsIsPlaying = false;
-        } else {
-          v.play()
-            .then(() => {
-              this.reelsIsPlaying = true;
-              this.cdr.detectChanges();
-            })
-            .catch(() => {});
+          return;
         }
+        if (v.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+          try {
+            v.load();
+          } catch {
+            /* ignore */
+          }
+        }
+        void v
+          .play()
+          .then(() => {
+            this.reelsIsPlaying = true;
+            this.onActiveReelVideoReady();
+            this.cdr.detectChanges();
+          })
+          .catch(() => {});
       } else {
         try {
           v.pause();
-        } catch {
-          /* noop */
-        }
-        try {
-          v.currentTime = 0;
         } catch {
           /* noop */
         }
@@ -1436,12 +1613,6 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
         ...meta,
         src: uploadResult.videoUrl
       };
-
-      // Verify the video was saved to Firestore
-      const isSaved = await this.firebaseService.verifyVideoSaved(uploadResult.id);
-      if (!isSaved) {
-        throw new Error('Video upload failed — it was not saved to the database');
-      }
 
       // Dispatch an event for other components
       window.dispatchEvent(new CustomEvent('video-added', { 
@@ -1683,12 +1854,29 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
-  /** Select all videos in the list (for bulk actions) */
+  get videoSelectAllLabel(): string {
+    const total = this.videos.length;
+    return total > 0 && this.selectedVideos.size >= total ? 'Unselect All' : 'Select All';
+  }
+
+  /** Select / unselect all videos (for bulk actions) */
   selectAllVideos() {
-    this.videos.forEach(video => {
-      this.selectedVideos.add(video.id);
-    });
+    const allSelected =
+      this.videos.length > 0 && this.selectedVideos.size >= this.videos.length;
+    if (allSelected) {
+      this.selectedVideos.clear();
+    } else {
+      this.videos.forEach(video => this.selectedVideos.add(video.id));
+    }
     this.cdr.detectChanges();
+  }
+
+  reelPlayUrl(video: VideoView): string {
+    return this.resolveVideoPlayUrl(video);
+  }
+
+  reelPosterUrl(video: VideoView): string {
+    return video.poster || this.placeholderDataUrl;
   }
 
   /** Delete all selected videos */
@@ -2217,11 +2405,14 @@ export class VideoMemoriesPage implements OnInit, AfterViewInit, OnDestroy {
 
   /** Modal-only feedback (no toasts) for Video Memories. */
   private async toast(message: string, color: 'success' | 'warning' | 'danger' | 'primary' = 'primary') {
+    const isDeleteMessage = /\bdeleted?\b/i.test(message);
     const title =
       color === 'danger'
         ? "Couldn't save"
         : color === 'success'
-          ? 'Saved'
+          ? isDeleteMessage
+            ? 'Deleted'
+            : 'Saved'
           : color === 'warning'
             ? 'Please check'
             : 'Notice';

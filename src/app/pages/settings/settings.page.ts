@@ -60,6 +60,7 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
   trustedFamilyPatientId = '';
   trustedFamilyContact = '';
   trustedFamilyLoading = false;
+  trustedFamilySectionLoading = false;
   pendingInvitesSent: TrustedPatientInvite[] = [];
   activeGrants: PatientAccessGrantSummary[] = [];
   private inviteeNameCache: Record<string, string> = {};
@@ -100,10 +101,13 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
     }
   }
 
-  /** Refresh “who we’re inviting for” when returning from Patients (no dropdown). */
+  /** Refresh patient exit action when returning; trusted-family data loads when the section is opened. */
   async ionViewWillEnter() {
     this.syncPatientMode();
-    await this.refreshTrustedFamilyPatientContext();
+    this.applyTrustedFamilyPatientFromAppSelection();
+    if (this.expandedSections['contacts'] && this.canManageTrustedFamily) {
+      await this.refreshTrustedFamilyPatientContext();
+    }
     this.refreshSettingsPatientExitAction();
     this.cdr.markForCheck();
   }
@@ -391,21 +395,12 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
   async clearAllData() {
     const ok = await this.confirmService.confirm({
       title: 'Clear all local data?',
-      message: 'This removes cached cards, sessions, and patient details on this device. It can’t be undone.',
+      message: 'This removes cached cards, sessions, and patient details on this device.',
       confirmText: 'Clear',
       cancelText: 'Cancel',
       tone: 'danger'
     });
     if (!ok) return;
-
-    const ok2 = await this.confirmService.confirm({
-      title: 'Are you sure?',
-      message: 'This will clear cached cards, sessions, and patient details on this device.',
-      confirmText: 'Clear',
-      cancelText: 'Back',
-      tone: 'danger'
-    });
-    if (!ok2) return;
 
     this.clearAllLocalDataKeys();
     await this.confirmService.notify('All local data was cleared.', 'Done');
@@ -501,13 +496,18 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
   /** Re-read selected patient from localStorage (single-patient accounts still auto-pick). */
   private async refreshTrustedFamilyPatientContext() {
     if (!this.canManageTrustedFamily) return;
+    this.trustedFamilySectionLoading = true;
+    this.cdr.markForCheck();
     try {
       this.patientsForTrustedFamily = await this.firebaseService.getPatients();
+      this.applyTrustedFamilyPatientFromAppSelection();
+      await this.reloadTrustedFamilyLists();
     } catch {
       /* keep previous list */
+    } finally {
+      this.trustedFamilySectionLoading = false;
+      this.cdr.markForCheck();
     }
-    this.applyTrustedFamilyPatientFromAppSelection();
-    await this.reloadTrustedFamilyLists();
   }
 
   /**
@@ -576,15 +576,18 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
       if (this.inviteeNameCache[id]) continue;
       try {
         const p = await this.firebaseService.getUserProfile(id);
-        this.inviteeNameCache[id] = ((p?.name || p?.firstName || '') as string).trim() || id;
+        const label = String(p?.name || p?.firstName || p?.email || '').trim();
+        this.inviteeNameCache[id] = label && label !== id ? label : '';
       } catch {
-        this.inviteeNameCache[id] = id;
+        this.inviteeNameCache[id] = '';
       }
     }
   }
 
   inviteeDisplayName(uid: string) {
-    return this.inviteeNameCache[uid] || uid;
+    const cached = (this.inviteeNameCache[uid] || '').trim();
+    if (cached && cached !== uid) return cached;
+    return 'Invited user';
   }
 
   async cancelPendingTrustedInviteSent(inv: TrustedPatientInvite): Promise<void> {
@@ -678,8 +681,28 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   
-  toggleSection(section: string) {
-    this.expandedSections[section] = !this.expandedSections[section];
+  async toggleSection(section: string) {
+    const willExpand = !this.expandedSections[section];
+    this.expandedSections[section] = willExpand;
+    if (section !== 'contacts' || !willExpand) {
+      this.cdr.markForCheck();
+      return;
+    }
+    if (!this.canManageTrustedFamily) {
+      try {
+        this.canManageTrustedFamily = await this.firebaseService.isPrimaryCaregiverAccount();
+      } catch {
+        this.canManageTrustedFamily = false;
+      }
+    }
+    if (this.canManageTrustedFamily) {
+      if (this.patientsForTrustedFamily.length === 0) {
+        await this.initTrustedFamilyPanel();
+      } else {
+        await this.refreshTrustedFamilyPatientContext();
+      }
+    }
+    this.cdr.markForCheck();
   }
 
   
@@ -767,21 +790,12 @@ export class SettingsPage implements OnInit, OnDestroy, ViewWillEnter {
     const ok = await this.confirmService.confirm({
       title: 'Delete patient account?',
       message:
-        'This permanently deletes the patient record, including their progress, memories, and settings. This can’t be undone.',
+        'This permanently deletes the patient record, including their progress, memories, and settings.',
       confirmText: 'Delete patient',
       cancelText: 'Cancel',
       tone: 'danger'
     });
     if (!ok) return;
-
-    const ok2 = await this.confirmService.confirm({
-      title: 'Are you sure?',
-      message: 'All data for this patient will be permanently removed. This can’t be undone.',
-      confirmText: 'Delete patient',
-      cancelText: 'Back',
-      tone: 'danger'
-    });
-    if (!ok2) return;
 
     try {
       await withDeletingSpinner(this.loadingCtrl, async () => {

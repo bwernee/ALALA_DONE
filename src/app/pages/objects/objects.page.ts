@@ -62,6 +62,7 @@ export class ObjectsPage implements OnInit, OnDestroy {
 
   
   isImageModalOpen = false;
+  isPageLoading = false;
 
   // Edit modal
   showEditModal = false;
@@ -138,6 +139,9 @@ export class ObjectsPage implements OnInit, OnDestroy {
       this.objectCards = cached;
     } else if (cached.length) {
       this.objectCards = mergeFlashcardLists(this.objectCards, cached);
+    }
+    if (this.objectCards.length === 0) {
+      this.isPageLoading = true;
     }
     if (this.objectCards.length === 0) {
       this.currentCard = null;
@@ -575,7 +579,6 @@ export class ObjectsPage implements OnInit, OnDestroy {
     const idx = this.objectCards.findIndex(c => c.id === id);
     if (idx >= 0) {
       this.setCard(idx);
-      this.isImageModalOpen = true;
     }
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -610,11 +613,13 @@ export class ObjectsPage implements OnInit, OnDestroy {
       const user = this.firebaseService.getCurrentUser();
       if (!user) {
         console.warn(' Objects page: No authenticated user, cannot load flashcards');
+        this.isPageLoading = false;
         return;
       }
 
       this.flashcardsUnsub = this.firebaseService.subscribeToGameFlashcards((all: any[]) => {
         this.ngZone.run(() => {
+          this.isPageLoading = false;
           const objs = (all || []).filter((c: any) => (c?.category || '').toLowerCase() === 'objects');
           const seen = new Set<string>();
           const mapped = objs

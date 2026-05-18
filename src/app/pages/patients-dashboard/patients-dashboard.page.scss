@@ -159,6 +159,64 @@ ion-content.patients-dashboard-page {
   margin-bottom: 24px;
 }
 
+/* Add Patient — fit one screen on Android (no inner scroll) */
+.modal-content.modal-content--patient-details-fit {
+  max-height: min(
+    calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px),
+    640px
+  );
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 16px 14px;
+
+  .modal-header {
+    margin-bottom: 10px;
+    flex-shrink: 0;
+
+    h1 {
+      font-size: 1.15rem;
+    }
+
+    p {
+      margin-top: 4px;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+  }
+
+  .modal-body {
+    gap: 8px;
+    margin-bottom: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .form-group {
+    gap: 4px;
+
+    label {
+      font-size: 10px;
+    }
+  }
+
+  .input-wrapper {
+    min-height: 40px;
+    padding: 0 10px;
+
+    input {
+      font-size: 14px;
+    }
+  }
+
+  .modal-buttons {
+    flex-shrink: 0;
+    margin-top: 0;
+    gap: 10px;
+  }
+}
+
 .form-group {
   display: flex;
   flex-direction: column;
@@ -250,7 +308,7 @@ ion-content.patients-dashboard-page {
   }
 }
 
-.modal-buttons {
+.modal-buttons.modal-buttons--stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -814,11 +872,12 @@ $dash-icon: #5c5c5c;
 .patients-layout--empty {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   flex: 1;
-  min-height: min(420px, 52dvh);
+  min-height: min(360px, 46dvh);
   width: 100%;
+  padding-top: 8px;
 
   .patients-list-column {
     display: flex;
@@ -838,6 +897,7 @@ $dash-icon: #5c5c5c;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  overflow: visible;
 }
 
 .patient-card--row {
@@ -854,7 +914,7 @@ $dash-icon: #5c5c5c;
     0 12px 32px rgba(0, 0, 0, 0.08),
     0 2px 6px rgba(var(--app-primary-rgb), 0.06);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
-  overflow: hidden;
+  overflow: visible;
 
   &:hover .patient-card__tap:not(:disabled) {
     background: rgba(var(--app-primary-rgb), 0.03);
@@ -880,6 +940,8 @@ $dash-icon: #5c5c5c;
   cursor: pointer;
   font: inherit;
   color: inherit;
+  border-radius: 18px 0 0 18px;
+  overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 
   &:disabled {
@@ -1025,6 +1087,17 @@ $dash-icon: #5c5c5c;
   justify-content: center;
   flex-shrink: 0;
   padding: 8px 8px 8px 0;
+  position: relative;
+  overflow: visible;
+}
+
+.patient-card--menu-open {
+  position: relative;
+  z-index: 50;
+
+  .alala-kebab-menu__panel {
+    z-index: 5000;
+  }
 }
 
 .patient-action-btn {
@@ -1364,6 +1437,21 @@ $dash-icon: #5c5c5c;
   gap: 0;
 }
 
+.notification-show-more-btn {
+  display: block;
+  width: 100%;
+  margin: 16px 0 8px;
+  padding: 12px 16px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ion-color-primary, #6b5ce7);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: center;
+  cursor: pointer;
+}
+
 .notification-modal-hint {
   font-size: 0.85rem;
   color: var(--app-primary);
@@ -1386,13 +1474,21 @@ $dash-icon: #5c5c5c;
   padding: 24px;
 }
 
+:host ::ng-deep ion-modal.patients-notification-modal,
+:host ::ng-deep ion-modal.patients-notification-modal ion-content,
+:host ::ng-deep ion-modal.patients-notification-modal ion-button {
+  pointer-events: auto;
+}
+
 /* Profile-style rows inside notification modal only */
 .patients-notification-modal__body .notification-modal-card {
-  padding: 12px;
-  margin-bottom: 12px;
-  border-radius: 14px;
-  background: rgba(var(--app-primary-rgb), 0.06);
-  border: 1px solid rgba(var(--app-primary-rgb), 0.14);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(var(--app-primary-rgb), 0.05);
+  border: 1px solid rgba(var(--app-primary-rgb), 0.12);
   box-shadow: none;
 }
 
@@ -1401,24 +1497,20 @@ $dash-icon: #5c5c5c;
 }
 
 .notification-modal-card--compact {
-  padding: 10px 12px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
 }
 
 .notification-modal-card__row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-}
-
-.notification-modal-card__main {
-  flex: 1;
-  min-width: 0;
 }
 
 .notification-modal-card__avatar {
   flex-shrink: 0;
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   overflow: hidden;
   background: rgba(var(--app-primary-rgb), 0.1);
@@ -1452,22 +1544,37 @@ $dash-icon: #5c5c5c;
   background: rgba(var(--app-primary-rgb), 0.12);
 }
 
+.notification-modal-card__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .notification-modal-card__text {
-  margin: 0 0 10px;
-  font-size: 0.9rem;
+  margin: 0 0 4px;
+  font-size: 0.84rem;
   line-height: 1.45;
   color: var(--app-text);
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .notification-modal-card__sub {
-  margin: 0 0 8px;
-  font-size: 0.78rem;
-  line-height: 1.35;
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.3;
   color: #64748b;
 }
 
+.notification-modal-card--access .notification-modal-card__stack {
+  gap: 6px;
+}
+
 .notification-modal-subheading {
-  margin: 16px 0 10px;
+  margin: 12px 0 8px;
   font-size: 0.85rem;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -1504,16 +1611,118 @@ $dash-icon: #5c5c5c;
   font-weight: 600;
 }
 
-.notification-modal-card__actions {
-  display: flex;
+.notification-modal-card__actions,
+.notification-modal-card__footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
-  flex-wrap: wrap;
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(var(--app-primary-rgb), 0.1);
+  pointer-events: auto;
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  align-items: stretch;
+}
+
+.notification-modal-card__actions--pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex-wrap: nowrap;
+}
+
+.notification-modal-card__actions--cancel {
+  display: flex;
+  justify-content: flex-end;
+  grid-template-columns: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(var(--app-primary-rgb), 0.1);
+
+  ion-button {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: calc(50% - 4px);
+    margin-left: auto;
+  }
+}
+
+.notification-modal-card__actions ion-button,
+.notification-modal-card__footer ion-button {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.notification-modal-card--sent-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.notification-modal-card__sent-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.notification-modal-card__name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+.notification-modal-card__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notification-modal-card--access .notification-modal-card__text {
+  display: block;
+}
+
+.notification-modal-card__avatar--inline {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.notification-modal-card__actions--inline {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  grid-template-columns: none;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  width: auto;
+  flex-shrink: 0;
+  align-self: center;
+
+  .notification-action-pill {
+    margin: 0;
+    min-width: 0;
+    width: auto;
+    --padding-start: 12px;
+    --padding-end: 12px;
+    font-size: 12px;
+  }
 }
 
 .notification-modal-card--selected {
-  border-color: rgba(var(--app-primary-rgb), 0.45) !important;
-  background: rgba(var(--app-primary-rgb), 0.1) !important;
-  box-shadow: 0 0 0 2px rgba(var(--app-primary-rgb), 0.12);
+  border: 2px solid var(--app-primary) !important;
+  background: rgba(var(--app-primary-rgb), 0.08) !important;
+  box-shadow:
+    0 2px 10px rgba(var(--app-primary-rgb), 0.16),
+    0 0 0 2px rgba(var(--app-primary-rgb), 0.2);
 }
 
 .notification-modal-card__pick {
@@ -1589,17 +1798,37 @@ $dash-icon: #5c5c5c;
 
 :host ::ng-deep .notification-action-pill {
   --border-radius: 999px;
-  min-width: 100px;
-  height: 40px;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
   margin: 0;
   font-weight: 600;
-  font-size: 0.82rem;
-  --padding-start: 14px;
-  --padding-end: 14px;
+  font-size: 0.78rem;
+  --padding-start: 8px;
+  --padding-end: 8px;
 
   &::part(native) {
     border-radius: 999px;
   }
+}
+
+:host ::ng-deep .notification-action-pill--cancel-btn {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 34px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 600;
+  --padding-start: 12px;
+  --padding-end: 12px;
+  text-transform: none;
+  --border-radius: 999px;
+  --border-width: 1.5px;
+  --border-color: rgba(var(--app-primary-rgb), 0.35);
+  --background: #fff;
+  --color: var(--app-text);
 }
 
 :host ::ng-deep .notification-action-pill--accept {
@@ -1757,6 +1986,51 @@ $dash-icon: #5c5c5c;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.patients-notification-modal__sheet-body--segment-only {
+  padding-top: 14px;
+}
+
+.notification-modal-card--access {
+  padding: 14px 16px 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.notification-modal-card__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.notification-modal-card__name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+.notification-modal-card__avatar--inline {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  vertical-align: middle;
+
+  ion-icon {
+    font-size: 18px;
+  }
+}
+
+.notification-modal-card__text--clamp {
+  display: block;
+  overflow: visible;
+  margin: 0;
+  white-space: normal;
+  word-break: break-word;
 }
 
 /* Statistics / Progress period pill — same as `progress-screen .period-selector` (modal is not inside progress-screen) */

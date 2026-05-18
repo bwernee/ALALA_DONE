@@ -9,6 +9,9 @@ function estimateBase64DataUrlBytes(dataUrl: string): number {
   return Math.floor((b64.length * 3) / 4) - padding;
 }
 
+/** Camera picks are often under 1280px but still multi‑MB — always re-encode when large. */
+const PROFILE_PREP_REENCODE_BYTES = 280_000;
+
 async function shrinkDataUrl(dataUrl: string, maxDim = 1280, quality = 0.8): Promise<string> {
   if (!dataUrl.startsWith('data:image/')) return dataUrl;
 
@@ -20,7 +23,11 @@ async function shrinkDataUrl(dataUrl: string, maxDim = 1280, quality = 0.8): Pro
   });
 
   let { width, height } = img;
-  if (width <= maxDim && height <= maxDim) return dataUrl;
+  const needsReencode =
+    width > maxDim ||
+    height > maxDim ||
+    estimateBase64DataUrlBytes(dataUrl) > PROFILE_PREP_REENCODE_BYTES;
+  if (!needsReencode) return dataUrl;
 
   const ratio = width / height;
   if (width > height) {
@@ -98,4 +105,8 @@ async function compressImageForFirebase(dataUrl: string): Promise<string> {
 export async function prepareImageDataUrlForFirebase(rawDataUrl: string): Promise<string> {
   const shrunk = await shrinkDataUrl(rawDataUrl, 1280, 0.8);
   return compressImageForFirebase(shrunk);
+}
+
+export function profileImageDataUrlByteSize(dataUrl: string): number {
+  return estimateBase64DataUrlBytes(dataUrl);
 }

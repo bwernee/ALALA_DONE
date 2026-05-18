@@ -17,7 +17,11 @@
     </app-global-header>
 
     <div class="game-section">
-    <div class="category-grid">
+    <div *ngIf="isLoading" class="loading-container alala-page-loading">
+      <ion-spinner name="crescent"></ion-spinner>
+      <p>Loading stats…</p>
+    </div>
+    <div class="category-grid" *ngIf="!isLoading">
       <div class="category-card" *ngFor="let category of categoryStats">
         <div class="category-header">
           <span class="category-icon">{{ category.icon }}</span>

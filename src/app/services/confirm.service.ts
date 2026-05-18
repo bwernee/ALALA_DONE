@@ -51,6 +51,19 @@ export class ConfirmService {
    * One-button acknowledgment. Primary **OK** on the right (solid).
    * Optional `afterDismiss` runs after the user dismisses the modal (use to clear related inputs).
    */
+  /**
+   * Standard in-game back navigation — modal only (no toast).
+   * Cancel keeps the player in the round; Confirm exits.
+   */
+  async confirmGameLeave(): Promise<boolean> {
+    return this.confirm({
+      title: 'Go back?',
+      message: 'Are you sure you want to go back? Your progress will be lost.',
+      cancelText: 'Cancel',
+      confirmText: 'Confirm',
+    });
+  }
+
   async notify(message: string, title = 'Notice', opts?: ConfirmNotifyOptions): Promise<void> {
     await this.confirm({
       title,

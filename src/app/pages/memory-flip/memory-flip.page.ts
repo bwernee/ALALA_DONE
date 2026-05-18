@@ -277,15 +277,8 @@ export class MemoryFlipPage implements OnDestroy, ViewWillEnter, ViewWillLeave {
       return;
     }
 
-    const alert = await this.alertCtrl.create({
-      header: 'Leave this game?',
-      message: 'If you leave now, this round will end. You can come back any time.',
-      buttons: [
-        { text: 'Stay', role: 'cancel' },
-        { text: 'Back to Brain Games', handler: () => void this.backToBrainGames() },
-      ],
-    });
-    await alert.present();
+    const leave = await this.confirmService.confirmGameLeave();
+    if (leave) void this.backToBrainGames();
   }
 
   private clearFlipTimer(): void {

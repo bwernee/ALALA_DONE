@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { Location } from '@angular/common';
 import { Router } from '@angular/router';
 import { LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
@@ -10,8 +10,10 @@ import { ConfirmService } from '../../services/confirm.service';
 import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
 import {
   PROFILE_IMAGE_MAX_BYTES,
+  profileImageDisplayUrl,
   validateProfileImageDataUrl,
 } from '../../utils/profile-image-validation.util';
+import { runAfterOverlayDismiss } from '../../utils/native-media-acquire.util';
 
 type AccountRole = 'patient' | 'caregiver' | 'standard' | 'family_member' | undefined;
 
@@ -54,6 +56,7 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
   pendingAccountPhotoPrepared: string | null = null;
   isAccountPhotoPreviewOpen = false;
   accountPhotoBusy = false;
+  private photoCacheBust = 0;
 
   constructor(
     private location: Location,
@@ -63,8 +66,15 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
     private popoverCtrl: PopoverController,
     private loadingCtrl: LoadingController,
     private appToast: AppToastService,
-    private confirmService: ConfirmService
+    private confirmService: ConfirmService,
+    private cdr: ChangeDetectorRef
   ) {}
+
+  /** Avatar URL with cache-buster after upload. */
+  get displayPhotoUrl(): string {
+    const raw = (this.isEditing ? this.editPhotoUrl || this.photoUrl : this.photoUrl) || '';
+    return profileImageDisplayUrl(raw.trim(), this.photoCacheBust);
+  }
 
   ngOnInit(): void {
     void this.loadProfile();
@@ -188,9 +198,13 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
     });
     await pop.present();
     const { data } = await pop.onDidDismiss<string>();
-    if (data === 'camera') void this.prepareAccountPhotoFromSource('camera');
-    else if (data === 'gallery') void this.prepareAccountPhotoFromSource('gallery');
-    else if (data === 'removePhoto') void this.removeProfilePhoto();
+    if (data === 'camera') {
+      runAfterOverlayDismiss(() => void this.prepareAccountPhotoFromSource('camera'));
+    } else if (data === 'gallery') {
+      runAfterOverlayDismiss(() => void this.prepareAccountPhotoFromSource('gallery'));
+    } else if (data === 'removePhoto') {
+      void this.removeProfilePhoto();
+    }
   }
 
   cancelAccountPhotoPreview(): void {
@@ -207,6 +221,7 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
     if (this.isEditing) {
       this.editPhotoUrl = prepared;
       this.photoUrl = prepared;
+      this.cdr.detectChanges();
       return;
     }
 
@@ -216,33 +231,46 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
   private async persistAccountPhotoFromDataUrl(prepared: string): Promise<void> {
     if (this.accountPhotoBusy) return;
     this.accountPhotoBusy = true;
-    const loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
+    const previousPhoto = (this.photoUrl || '').trim();
+    const localPreview = prepared;
+    this.photoUrl = localPreview;
+    this.editPhotoUrl = localPreview;
+    this.photoCacheBust = Date.now();
+    this.cdr.detectChanges();
+
+    const loading = await this.loadingCtrl.create({ message: 'Saving photo…', backdropDismiss: false });
     await loading.present();
     try {
-      await this.firebaseService.updateAccountProfilePhoto(prepared);
-      await this.loadProfile();
+      await this.firebaseService.waitForAuthInit(12000);
+      const url = await this.firebaseService.updateAccountProfilePhoto(localPreview);
+      this.photoUrl = url;
+      this.editPhotoUrl = url;
+      this.photoCacheBust = Date.now();
+      this.cdr.detectChanges();
       await this.syncSavedProfileToLocalCache();
-      await this.appToast.show('Profile photo updated.', { color: 'success' });
+      await this.confirmService.notify('Profile photo updated.', 'Saved');
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Could not save photo.';
-      await this.appToast.show(msg, { color: 'danger' });
+      this.photoUrl = previousPhoto;
+      this.editPhotoUrl = previousPhoto;
+      this.photoCacheBust = Date.now();
+      this.cdr.detectChanges();
+      const msg = this.userFacingProfilePhotoError(e instanceof Error ? e.message : 'Could not save photo.');
+      await this.confirmService.notify(msg, "Couldn't save");
     } finally {
       await loading.dismiss();
       this.accountPhotoBusy = false;
     }
   }
 
-  private async prepareAccountPhotoFromSource(source: 'camera' | 'gallery' | 'file'): Promise<void> {
+  private async prepareAccountPhotoFromSource(source: 'camera' | 'gallery'): Promise<void> {
     if (this.isSaving || this.accountPhotoBusy || this.isAccountPhotoPreviewOpen) return;
 
     let dataUrl: string | null = null;
     try {
       if (source === 'camera') {
         dataUrl = await this.mediaService.takePhoto();
-      } else if (source === 'gallery') {
-        dataUrl = await this.mediaService.chooseFromGallery();
       } else {
-        dataUrl = await this.mediaService.pickAnyImageFile();
+        dataUrl = await this.mediaService.chooseFromGallery();
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -260,23 +288,8 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
       return;
     }
 
-    this.accountPhotoBusy = true;
-    try {
-      let prepared: string;
-      try {
-        prepared = await this.compressPhotoForProfile(dataUrl);
-      } catch (prepErr: unknown) {
-        await this.appToast.show(
-          prepErr instanceof Error ? prepErr.message : 'Could not process this image.',
-          { color: 'danger' }
-        );
-        return;
-      }
-      this.pendingAccountPhotoPrepared = prepared;
-      this.isAccountPhotoPreviewOpen = true;
-    } finally {
-      this.accountPhotoBusy = false;
-    }
+    this.pendingAccountPhotoPrepared = dataUrl;
+    this.isAccountPhotoPreviewOpen = true;
   }
 
   closeEditPhotoMenu(): void {
@@ -285,12 +298,12 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
 
   async pickPhotoFromCamera(): Promise<void> {
     this.closeEditPhotoMenu();
-    await this.prepareAccountPhotoFromSource('camera');
+    runAfterOverlayDismiss(() => void this.prepareAccountPhotoFromSource('camera'));
   }
 
   async pickPhotoFromGallery(): Promise<void> {
     this.closeEditPhotoMenu();
-    await this.prepareAccountPhotoFromSource('gallery');
+    runAfterOverlayDismiss(() => void this.prepareAccountPhotoFromSource('gallery'));
   }
 
   /** Profile photo is optional — remove stored photo and use the default icon. */
@@ -471,6 +484,23 @@ export class AccountProfilePage implements OnInit, ViewWillEnter {
     const parts = raw.split(/\s+/).filter(Boolean);
     if (parts.length === 1) return { firstName: parts[0], lastName: '' };
     return { firstName: parts[0], lastName: parts.slice(1).join(' ') };
+  }
+
+  private userFacingProfilePhotoError(raw: string): string {
+    const lower = raw.toLowerCase();
+    if (lower.includes('not authenticated')) {
+      return 'You need to be signed in to save. Please sign in and try again.';
+    }
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      return 'Could not save (permission denied). Check your connection or try again in a moment.';
+    }
+    if (lower.includes('too large') || lower.includes('invalid') || lower.includes('prepare')) {
+      return 'This image is too large. Try a smaller JPG or PNG under 5 MB.';
+    }
+    if (lower.includes('network') || lower.includes('offline') || lower.includes('timed out')) {
+      return 'Network error while saving. Check your connection and try again.';
+    }
+    return raw.length > 220 ? `${raw.slice(0, 217)}…` : raw;
   }
 
   private dataUrlByteLength(dataUrl: string): number {

@@ -1,6 +1,8 @@
 import { Component } from '@angular/core';
-import { Router } from '@angular/router';
-import { LoadingController, ViewWillEnter } from '@ionic/angular';
+import { Router, ActivatedRoute } from '@angular/router';
+import { runAfterOverlayDismiss } from '../../utils/native-media-acquire.util';
+import { LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
+import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/patient-dashboard-menu-popover.component';
 import { FirebaseService } from '../../services/firebase.service';
 import { ConfirmService } from '../../services/confirm.service';
 import { MediaService } from '../../services/media.service';
@@ -32,10 +34,12 @@ export class MemoryRecallAddPhotoPage implements ViewWillEnter {
 
   constructor(
     private router: Router,
+    private route: ActivatedRoute,
     private firebaseService: FirebaseService,
     private mediaService: MediaService,
     private confirmService: ConfirmService,
-    private loadingCtrl: LoadingController
+    private loadingCtrl: LoadingController,
+    private popoverCtrl: PopoverController
   ) {}
 
   private readPatientMode(): boolean {
@@ -61,6 +65,20 @@ export class MemoryRecallAddPhotoPage implements ViewWillEnter {
       return;
     }
     this.resetForm();
+
+    const open = this.route.snapshot.queryParamMap.get('open');
+    if (open === 'camera' || open === 'gallery') {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: {},
+        replaceUrl: true,
+      });
+      if (open === 'camera') {
+        runAfterOverlayDismiss(() => void this.openCamera());
+      } else {
+        runAfterOverlayDismiss(() => void this.openGallery());
+      }
+    }
   }
 
   private resetForm(): void {
@@ -144,15 +162,7 @@ export class MemoryRecallAddPhotoPage implements ViewWillEnter {
   }
 
   private isUserCancelledPick(e: unknown): boolean {
-    const msg = (e instanceof Error ? e.message : '').toLowerCase();
-    if (!msg) return false;
-    return (
-      msg.includes('no image') ||
-      msg.includes('cancel') ||
-      msg.includes('dismissed') ||
-      msg.includes('user cancelled') ||
-      msg.includes('user canceled')
-    );
+    return this.mediaService.isUserCancelledMediaError(e);
   }
 
   private async applyPickedImage(dataUrl: string, sourceLabel: string): Promise<void> {
@@ -229,6 +239,27 @@ export class MemoryRecallAddPhotoPage implements ViewWillEnter {
     if (this.isSaving) return;
     this.confirmedImageDataUrl = null;
     this.selectedFileLabel = '';
+  }
+
+  async openPhotoSourceMenu(ev: Event): Promise<void> {
+    if (this.isSaving) return;
+    const pop = await this.popoverCtrl.create({
+      component: PatientDashboardMenuPopoverComponent,
+      componentProps: { variant: 'photoPick' },
+      event: ev,
+      showBackdrop: true,
+      translucent: true,
+      dismissOnSelect: true,
+      arrow: true,
+      cssClass: 'patient-dashboard-menu-popover',
+    });
+    await pop.present();
+    const { data } = await pop.onDidDismiss<string>();
+    if (data === 'camera') {
+      runAfterOverlayDismiss(() => void this.openCamera());
+    } else if (data === 'gallery') {
+      runAfterOverlayDismiss(() => void this.openGallery());
+    }
   }
 
   private buildSaveSuccessMessage(totalInLibrary: number): string {

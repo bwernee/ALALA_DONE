@@ -15,14 +15,16 @@
           <p class="app-header__subtitle">Albums, or all your photos</p>
         </div>
       </div>
-      <div gh-right>
-        <ion-button class="add-btn" fill="clear" *ngIf="!isPatientMode" (click)="goToAddFlashcard()" aria-label="Add Photo">
-          <ion-icon name="add-outline"></ion-icon>
-        </ion-button>
+      <div gh-right *ngIf="!isPatientMode">
+        <ion-buttons>
+          <ion-button class="back-btn header-add-btn" fill="clear" (click)="goToAddFlashcard()" aria-label="Add Photo">
+            <ion-icon name="add-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
       </div>
     </app-global-header>
 
-    <div *ngIf="isLoading" class="loading-container">
+    <div *ngIf="isLoading" class="loading-container alala-page-loading">
       <ion-spinner name="crescent"></ion-spinner>
       <p>Loading photos...</p>
     </div>
@@ -31,16 +33,16 @@
     <div class="gallery-container" *ngIf="!isLoading && cards.length > 0">
       
       
-      <div class="selection-header" *ngIf="isSelectionMode">
+      <div class="alala-selection-header selection-header" *ngIf="isSelectionMode">
         <div class="selection-controls">
           <ion-button fill="clear" class="cancel-btn" (click)="toggleSelectionMode()">
             <ion-icon name="close" slot="start"></ion-icon>
             Cancel
           </ion-button>
           
-          <ion-button fill="clear" class="select-all-btn" (click)="selectAllCards()" [disabled]="galleryCards.length === 0 || selectedCards.size === galleryCards.length">
+          <ion-button fill="clear" class="select-all-btn" (click)="selectAllCards()" [disabled]="galleryCards.length === 0">
             <ion-icon name="checkmark-circle" slot="start"></ion-icon>
-            Select&nbsp;All
+            {{ photoSelectAllLabel }}
           </ion-button>
           
           <ion-button fill="clear" class="delete-btn" (click)="deleteSelected()" [disabled]="selectedCards.size === 0">
@@ -86,11 +88,23 @@
     </div>
 
     
-    <ion-fab vertical="bottom" horizontal="end" slot="fixed" *ngIf="!isLoading && !isSelectionMode && cards.length > 0 && !isPatientMode">
-      <ion-fab-button class="select-multiple-fab" (click)="toggleSelectionMode()">
+    <div class="photo-sticky-actions" slot="fixed" *ngIf="!isLoading && !isPatientMode">
+      <ion-fab-button
+        class="select-multiple-fab photo-sticky-actions__btn"
+        *ngIf="isSelectionMode"
+        (click)="selectAllCards()"
+        [disabled]="galleryCards.length === 0"
+        [attr.aria-label]="photoSelectAllLabel">
+        <ion-icon name="checkmark-done-outline"></ion-icon>
+      </ion-fab-button>
+      <ion-fab-button
+        class="select-multiple-fab photo-sticky-actions__btn"
+        *ngIf="!isSelectionMode && cards.length > 0"
+        (click)="toggleSelectionMode()"
+        aria-label="Select photos">
         <ion-icon name="checkmark-circle-outline"></ion-icon>
       </ion-fab-button>
-    </ion-fab>
+    </div>
 
     
     <div *ngIf="!isLoading && cards.length === 0" class="memories-empty-shell">
@@ -121,40 +135,54 @@
 </ion-content>
 
 
-<div class="media-reels-viewer media-reels-viewer--photos" *ngIf="showDetailModal">
-  <div class="media-reels-viewer__stage media-reels-viewer__stage--photos">
-    <div class="media-reels-viewer__content">
-      <header class="media-reels-viewer__topbar media-reels-viewer__topbar--photos">
-        <button type="button" class="media-reels-viewer__back-btn" (click)="closeDetailView()" aria-label="Back">
-          <ion-icon name="arrow-back-outline"></ion-icon>
-        </button>
-        <h2 class="media-reels-viewer__title">{{ viewerTitle }}</h2>
-      </header>
-      <div class="media-reels-viewer__frame">
-        <button
-          type="button"
-          class="media-reels-viewer__side-nav media-reels-viewer__side-nav--prev"
-          (click)="prevImage()"
-          [disabled]="!canViewerGoPrev"
-          aria-label="Previous photo">
-          <ion-icon name="chevron-back-outline" aria-hidden="true"></ion-icon>
-        </button>
-        <img
-          class="media-reels-viewer__img"
-          *ngIf="selectedCard"
-          [src]="imgSrc(selectedCard)"
-          [alt]="selectedCard.label || 'Memory'" />
-        <button
-          type="button"
-          class="media-reels-viewer__side-nav media-reels-viewer__side-nav--next"
-          (click)="nextImage()"
-          [disabled]="!canViewerGoNext"
-          aria-label="Next photo">
-          <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
-        </button>
+<div class="viewer-reels-overlay viewer-reels-overlay--photos" *ngIf="showDetailModal">
+  <div class="viewer-reels-topbar" (click)="$event.stopPropagation()">
+    <button type="button" class="viewer-reels-back-btn" (click)="closeDetailView()" aria-label="Back">
+      <ion-icon name="arrow-back-outline"></ion-icon>
+    </button>
+    <h2 class="viewer-reels-topbar__title alala-readable-text">{{ selectedCard?.label || 'Memory' }}</h2>
+    <div class="viewer-reels-menu-anchor" *ngIf="!isPatientMode">
+      <button
+        type="button"
+        class="viewer-reels-menu-btn"
+        (click)="toggleDetailViewerMenu($event)"
+        aria-label="Photo options">
+        <ion-icon name="ellipsis-vertical"></ion-icon>
+      </button>
+      <div class="viewer-reels-menu" *ngIf="showDetailViewerMenu" (click)="$event.stopPropagation()">
+        <button type="button" class="viewer-reels-menu__item" (click)="openEditFromViewer()">Edit</button>
+        <button type="button" class="viewer-reels-menu__item viewer-reels-menu__item--danger" (click)="deleteFromViewer()">Delete</button>
       </div>
     </div>
+    <span class="viewer-reels-topbar__tail" *ngIf="isPatientMode" aria-hidden="true"></span>
   </div>
+
+  <div class="viewer-reels-stage" (click)="$event.stopPropagation()">
+    <div class="viewer-reels-photo-frame">
+      <button
+        type="button"
+        class="viewer-reels-side-nav viewer-reels-side-nav--prev"
+        (click)="prevImage()"
+        [disabled]="!canViewerGoPrev"
+        aria-label="Previous photo">
+        <ion-icon name="chevron-back-outline" aria-hidden="true"></ion-icon>
+      </button>
+      <img
+        class="viewer-reels-photo-img"
+        *ngIf="selectedCard"
+        [src]="imgSrc(selectedCard)"
+        [alt]="selectedCard.label || 'Memory'" />
+      <button
+        type="button"
+        class="viewer-reels-side-nav viewer-reels-side-nav--next"
+        (click)="nextImage()"
+        [disabled]="!canViewerGoNext"
+        aria-label="Next photo">
+        <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+      </button>
+    </div>
+  </div>
+
 </div>
 <div class="edit-overlay" *ngIf="showEditModal" (click)="closeEditModal()">
   <div class="edit-card" (click)="$event.stopPropagation()">

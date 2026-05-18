@@ -165,7 +165,8 @@ ion-content.lavender-content::part(scroll) {
     order: 1;
   }
   
-  .back-btn {
+  .back-btn,
+  .header-add-btn {
     --color: var(--app-primary);
     --background: transparent;
     width: 36px;
@@ -356,10 +357,11 @@ ion-content.lavender-content::part(scroll) {
   gap: 8px;
   
   .selection-controls {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
     
     .cancel-btn,
     .select-all-btn,
@@ -544,6 +546,29 @@ ion-content.lavender-content::part(scroll) {
 /* Illustrated empty: styles from global `empty-state-illustrated.scss` */
 
 
+
+.add-photo-fab {
+  --background: var(--app-primary);
+  --background-activated: #5e3575;
+  --color: white;
+  --border-radius: 50%;
+}
+
+.photo-sticky-actions {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+
+  .photo-sticky-actions__btn {
+    pointer-events: auto;
+  }
+}
 
 .select-multiple-fab {
   --background: linear-gradient(135deg, var(--app-primary) 0%, var(--app-primary) 100%);

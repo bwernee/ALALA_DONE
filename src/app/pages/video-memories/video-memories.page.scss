@@ -241,6 +241,37 @@
   --border-radius: 50%;
 }
 
+.video-sticky-actions {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+
+  .video-sticky-actions__btn {
+    pointer-events: auto;
+    --background: var(--app-primary);
+    --background-activated: #5e3575;
+    --color: #fff;
+    --box-shadow: 0 8px 24px rgba(var(--app-primary-rgb), 0.35);
+    --border-radius: 50%;
+    width: 56px;
+    height: 56px;
+
+    ion-icon {
+      font-size: 28px;
+    }
+  }
+}
+
+#video-memories-page .lavender-container {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
 .header-menu-modal {
   padding: 18px 18px 16px;
 }
@@ -322,7 +353,7 @@
 .reels-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: 20000;
   // Avoid “black” bars when the video is smaller than the viewport.
   background: linear-gradient(
     180deg,
@@ -406,6 +437,28 @@
 .reels-feed {
   position: absolute;
   inset: 0;
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-snap-type: y mandatory;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
+}
+
+.reels-stage {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  touch-action: pan-y;
+  overflow: hidden;
+}
+
+.reels-feed {
+  position: absolute;
+  inset: 0;
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   -webkit-overflow-scrolling: touch;
@@ -418,23 +471,54 @@
 }
 
 .reel {
-  height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
   width: 100%;
+  flex-shrink: 0;
   scroll-snap-align: start;
   scroll-snap-stop: always;
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
+  display: block;
+  background: #000;
   overflow: hidden;
 }
 
-.reel__video {
+.reel--single {
+  height: 100%;
+  min-height: 100%;
+}
+
+.reel__poster {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  background: transparent;
+  object-fit: contain;
+  z-index: 0;
+  pointer-events: none;
+  background: #000;
+  transition: opacity 0.2s ease;
+
+  &--hidden {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.reel__video {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+
+  &--active {
+    z-index: 2;
+  }
 }
 
 .reel__caption {
@@ -442,6 +526,7 @@
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 3;
   padding: 18px 16px 34px;
   background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 70%, rgba(0,0,0,0.78) 100%);
   pointer-events: none;
@@ -735,8 +820,10 @@
   }
 
   &--selected {
-    background: rgba(var(--app-primary-rgb), 0.12);
-    border-bottom-color: rgba(var(--app-primary-rgb), 0.2);
+    background: rgba(var(--app-primary-rgb), 0.08);
+    border: 2px solid var(--app-primary);
+    border-radius: 12px;
+    box-shadow: 0 0 0 1px rgba(var(--app-primary-rgb), 0.15);
   }
 }
 
@@ -821,14 +908,60 @@
   }
 }
 
+.video-preview-media {
+  position: relative;
+  width: 100%;
+  min-height: min(52vh, 420px);
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #111;
+}
+
+.video-preview-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: 1;
+  transition: opacity 0.2s ease;
+}
+
+.video-preview-poster--hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video-preview-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.25);
+}
+
 .video-preview-player {
+  position: relative;
+  z-index: 3;
   width: 100%;
   max-height: min(62vh, calc(100vh - 200px));
   flex: 1 1 auto;
   min-height: 0;
   object-fit: contain;
-  background: #111;
+  background: transparent;
   border-radius: 12px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.video-preview-player--ready {
+  opacity: 1;
 }
 
 .video-preview-actions {
@@ -928,8 +1061,9 @@
 .video-list__kebab {
   width: 44px;
   height: 44px;
+  min-width: 44px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 999px;
   background: transparent;
   color: var(--app-text);
   display: flex;
@@ -949,15 +1083,16 @@
 
 .video-list__menu {
   position: absolute;
-  top: calc(100% - 4px);
+  top: calc(100% + 2px);
   right: 0;
   z-index: 20;
-  min-width: 148px;
-  padding: 6px 0;
-  border-radius: 12px;
+  min-width: 160px;
+  padding: 8px;
+  border-radius: 14px;
   background: #fff;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
-  border: 1px solid rgba(var(--app-primary-rgb), 0.12);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.14);
+  border: 1px solid rgba(var(--app-primary-rgb), 0.14);
+  overflow: hidden;
 }
 
 .video-list__menu-item {
@@ -967,10 +1102,11 @@
   gap: 10px;
   padding: 12px 14px;
   border: 0;
+  border-radius: 10px;
   background: transparent;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--app-text);
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
   cursor: pointer;
   text-align: left;
 
@@ -2197,6 +2333,18 @@ ion-content.lavender-content::part(scroll) {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.modal-buttons--footer-end {
+  flex-direction: row;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.back-button--inline {
+  width: auto;
+  min-width: 132px;
+  padding-inline: 28px;
 }
 
 .back-button {

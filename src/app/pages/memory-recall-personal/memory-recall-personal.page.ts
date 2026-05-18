@@ -1,8 +1,8 @@
-import { Component } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener } from '@angular/core';
 import { Router, ActivatedRoute } from '@angular/router';
-import { LoadingController, ToastController, ViewWillEnter, ViewWillLeave } from '@ionic/angular';
-import { FirebaseService } from '../../services/firebase.service';
+import { LoadingController, ViewWillEnter, ViewWillLeave } from '@ionic/angular';
 import { ConfirmService } from '../../services/confirm.service';
+import { FirebaseService } from '../../services/firebase.service';
 import { MemoryRecallPersonalSessionService } from '../../services/memory-recall-personal-session.service';
 
 export type MrPicture = { id: string; label: string; src: string; createdAt: number };
@@ -20,9 +20,11 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
   pictures: MrPicture[] = [];
   /** Photos included in the next game (subset of library). */
   gamePickIds = new Set<string>();
-  /** Bulk-delete picker */
-  bulkDeleteMode = false;
+  /** In-app modal to pick photos to remove (no system gallery). */
+  photoRemoveModalOpen = false;
+  isSelectionMode = false;
   bulkDeleteIds = new Set<string>();
+  showGalleryMenu = false;
 
   /** While patient mode is loading photos then intro → game (hides add/manage UI). */
   patientLaunchBusy = false;
@@ -42,7 +44,7 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
     private confirmService: ConfirmService,
     private sessionService: MemoryRecallPersonalSessionService,
     private loadingCtrl: LoadingController,
-    private toastCtrl: ToastController
+    private cdr: ChangeDetectorRef
   ) {}
 
   async ionViewWillEnter(): Promise<void> {
@@ -83,7 +85,17 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
   }
 
   get canStartGame(): boolean {
-    return this.selectedGameCount >= MIN_SELECTED_FOR_GAME && this.selectedGameCount <= MAX_UPLOADS;
+    return this.pictures.length >= MIN_SELECTED_FOR_GAME;
+  }
+
+  get mrpSelectAllLabel(): string {
+    const total = this.pictures.length;
+    return total > 0 && this.bulkDeleteIds.size >= total ? 'Unselect All' : 'Select All';
+  }
+
+  get bulkDeleteSelectAllLabel(): string {
+    const total = this.pictures.length;
+    return total > 0 && this.bulkDeleteIds.size >= total ? 'Unselect all' : 'Select all';
   }
 
   get atUploadCap(): boolean {
@@ -102,7 +114,7 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
     void this.router.navigate(['/memory-recall']);
   }
 
-  async goToAddPhoto(): Promise<void> {
+  async openAddPhotoMenu(_ev?: Event): Promise<void> {
     if (this.isPatientMode) return;
     if (this.atUploadCap) {
       await this.confirmService.notify(
@@ -168,39 +180,113 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
     this.gamePickIds = next;
   }
 
-  /** Whole card tap: toggle game pick or bulk mark. */
-  onPhotoCardTap(pic: MrPicture, _ev: Event): void {
-    if (this.isPatientMode) return;
-    if (this.bulkDeleteMode) {
-      if (this.bulkDeleteIds.has(pic.id)) this.bulkDeleteIds.delete(pic.id);
-      else this.bulkDeleteIds.add(pic.id);
-      this.bulkDeleteIds = new Set(this.bulkDeleteIds);
-    } else {
-      if (this.gamePickIds.has(pic.id)) this.gamePickIds.delete(pic.id);
-      else this.gamePickIds.add(pic.id);
-      this.gamePickIds = new Set(this.gamePickIds);
+  openGalleryMenu(ev?: Event): void {
+    try {
+      ev?.stopPropagation();
+    } catch {
+      /* ignore */
+    }
+    this.showGalleryMenu = !this.showGalleryMenu;
+    this.cdr.markForCheck();
+  }
+
+  closeGalleryMenu(): void {
+    this.showGalleryMenu = false;
+    this.cdr.markForCheck();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(ev: MouseEvent): void {
+    const t = ev.target as HTMLElement | null;
+    if (this.showGalleryMenu && !t?.closest?.('.mrp-gallery-head')) {
+      this.showGalleryMenu = false;
+      this.cdr.markForCheck();
     }
   }
 
-  onPhotoCardKeydown(pic: MrPicture, ev: Event): void {
-    const ke = ev as KeyboardEvent;
-    if (ke.key !== 'Enter' && ke.key !== ' ') return;
-    ke.preventDefault();
-    this.onPhotoCardTap(pic, ev);
+  onGalleryMenuSelect(): void {
+    this.closeGalleryMenu();
+    if (!this.pictures.length || this.isPatientMode) return;
+    this.isSelectionMode = true;
+    this.bulkDeleteIds = new Set();
+    this.cdr.markForCheck();
   }
 
-  toggleBulkDeleteMode(): void {
-    if (this.isPatientMode) return;
-    this.bulkDeleteMode = !this.bulkDeleteMode;
+  cancelSelectionMode(): void {
+    this.isSelectionMode = false;
+    this.bulkDeleteIds = new Set();
+    this.cdr.markForCheck();
+  }
+
+  toggleSelectionMode(): void {
+    this.isSelectionMode = !this.isSelectionMode;
+    if (!this.isSelectionMode) this.bulkDeleteIds = new Set();
+    this.cdr.markForCheck();
+  }
+
+  async onGalleryMenuDeleteAll(): Promise<void> {
+    this.closeGalleryMenu();
+    await this.deleteAllPhotos();
+  }
+
+  openPhotoRemoveModal(): void {
+    if (this.isPatientMode || !this.pictures.length) return;
+    this.bulkDeleteIds = new Set();
+    this.photoRemoveModalOpen = true;
+  }
+
+  async deleteAllPhotos(): Promise<void> {
+    if (this.isPatientMode || !this.pictures.length) return;
+    const ok = await this.confirmService.confirm({
+      title: 'Delete all photos?',
+      message: 'Are you sure you want to remove every saved photo?',
+      confirmText: 'Yes, delete all',
+      cancelText: 'Cancel',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    const ids = this.pictures.map(p => p.id);
+    await this.performDeleteIds(ids);
+    await this.confirmService.notify(
+      ids.length === 1 ? 'Your photo was removed successfully.' : `${ids.length} photos were removed successfully.`,
+      'Deleted'
+    );
+    this.cdr.markForCheck();
+  }
+
+  closePhotoRemoveModal(): void {
+    this.photoRemoveModalOpen = false;
     this.bulkDeleteIds = new Set();
   }
 
-  selectAllForBulkDelete(): void {
-    this.bulkDeleteIds = new Set(this.pictures.map(p => p.id));
+  onSavedPhotoClick(pic: MrPicture): void {
+    if (this.isPatientMode || !this.isSelectionMode) return;
+    this.togglePhotoRemoveSelection(pic);
+  }
+
+  togglePhotoRemoveSelection(pic: MrPicture): void {
+    if (this.bulkDeleteIds.has(pic.id)) this.bulkDeleteIds.delete(pic.id);
+    else this.bulkDeleteIds.add(pic.id);
+    this.bulkDeleteIds = new Set(this.bulkDeleteIds);
+    this.cdr.markForCheck();
+  }
+
+  toggleSelectAllForBulkDelete(): void {
+    const allSelected =
+      this.pictures.length > 0 && this.bulkDeleteIds.size >= this.pictures.length;
+    this.bulkDeleteIds = allSelected
+      ? new Set()
+      : new Set(this.pictures.map(p => p.id));
+    this.cdr.markForCheck();
+  }
+
+  selectAllForDelete(): void {
+    this.toggleSelectAllForBulkDelete();
   }
 
   clearBulkDeleteSelection(): void {
     this.bulkDeleteIds = new Set();
+    this.cdr.markForCheck();
   }
 
   async deleteBulkSelected(): Promise<void> {
@@ -221,9 +307,17 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
       tone: 'danger',
     });
     if (!ok) return;
+    const deletedCount = this.bulkDeleteIds.size;
     await this.performDeleteIds([...this.bulkDeleteIds]);
-    this.bulkDeleteMode = false;
+    this.isSelectionMode = false;
     this.bulkDeleteIds = new Set();
+    await this.confirmService.notify(
+      deletedCount === 1
+        ? 'Your photo was removed successfully.'
+        : `${deletedCount} photos were removed successfully.`,
+      'Deleted'
+    );
+    this.cdr.markForCheck();
   }
 
   private async performDeleteIds(ids: string[]): Promise<void> {
@@ -249,24 +343,29 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
   async startGame(): Promise<void> {
     if (this.isPatientMode) return;
     if (!this.canStartGame) {
-      void this.toast(`Please choose at least ${MIN_SELECTED_FOR_GAME} photos for the game.`);
+      void this.toast(`Save at least ${MIN_SELECTED_FOR_GAME} photos to start the game.`);
       return;
     }
-    const selected = this.getSelectedSourcesForChallenge();
+    const selected = this.pickRandomGameSources();
     const ok = await this.promptConfirmStartPersonalRecall();
     if (!ok) return;
     this.commitPersonalChallengeNavigation(selected);
   }
 
-  private getSelectedSourcesForChallenge(): string[] {
-    return this.pictures.filter(p => this.gamePickIds.has(p.id)).map(p => p.src).slice(0, MAX_UPLOADS);
+  private pickRandomGameSources(): string[] {
+    const pool = [...this.pictures];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, MAX_UPLOADS).map(p => p.src);
   }
 
   private async promptConfirmStartPersonalRecall(): Promise<boolean> {
     return this.confirmService.confirm({
       title: 'Start the game?',
       message:
-        'We use only your saved photos. You will study 3 of them, then pick those same 3 among 6 choices (other saved photos fill in the rest). Ready to begin?',
+        'We use your saved photos at random. You will study 3 of them, then pick those same 3 among 6 choices. Ready to begin?',
       confirmText: 'Start game',
       cancelText: 'Not yet',
     });
@@ -304,14 +403,11 @@ export class MemoryRecallPersonalPage implements ViewWillEnter, ViewWillLeave {
       return;
     }
 
-    const use = this.pictures.slice(0, MAX_UPLOADS);
-    this.gamePickIds = new Set(use.map(p => p.id));
-    const selected = use.map(p => p.src);
+    const selected = this.pickRandomGameSources();
     this.commitPersonalChallengeNavigation(selected);
   }
 
   private async toast(message: string): Promise<void> {
-    const t = await this.toastCtrl.create({ message, duration: 2600, position: 'bottom' });
-    await t.present();
+    await this.confirmService.notify(message);
   }
 }

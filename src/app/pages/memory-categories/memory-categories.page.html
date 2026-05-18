@@ -23,9 +23,13 @@
         <span class="header-actions-placeholder" *ngIf="isPatientMode" aria-hidden="true"></span>
       </div>
     </app-global-header>
-    
-    
-    <div class="main-actions">
+
+    <div *ngIf="isLoadingCategories" class="loading-container alala-page-loading">
+      <ion-spinner name="crescent"></ion-spinner>
+      <p>Loading categories…</p>
+    </div>
+
+    <div class="main-actions" *ngIf="!isLoadingCategories">
       
       <div class="action-card people-action" routerLink="/people">
         <div class="card-glow"></div>
@@ -138,13 +142,9 @@
         </div>
       </div>
 
-      <div class="modal-buttons">
-        <button class="save-button" (click)="saveNewCategory()">
-          SAVE
-        </button>
-        <button class="back-button" (click)="closeAddCategoryModal()">
-          CANCEL
-        </button>
+      <div class="modal-buttons alala-modal-actions">
+        <button class="back-button" (click)="closeAddCategoryModal()">CANCEL</button>
+        <button class="save-button" (click)="saveNewCategory()">SAVE</button>
       </div>
     </div>
   </div>
@@ -167,9 +167,9 @@
           </div>
         </div>
       </div>
-      <div class="modal-buttons">
-        <button class="save-button" (click)="saveEditedCategory()">SAVE</button>
+      <div class="modal-buttons alala-modal-actions">
         <button class="back-button" (click)="closeEditCategoryModal()">CANCEL</button>
+        <button class="save-button" (click)="saveEditedCategory()">SAVE</button>
       </div>
     </div>
   </div>

@@ -8,6 +8,7 @@ import { AddFlashcardPageRoutingModule } from './add-flashcard-routing.module';
 
 import { AddFlashcardPage } from './add-flashcard.page';
 import { SharedModule } from '../shared/shared.module';
+import { PatientDashboardMenuPopoverComponent } from '../pages/patients-dashboard/patient-dashboard-menu-popover.component';
 
 @NgModule({
   imports: [
@@ -15,7 +16,8 @@ import { SharedModule } from '../shared/shared.module';
     FormsModule,
     IonicModule,
     SharedModule,
-    AddFlashcardPageRoutingModule
+    AddFlashcardPageRoutingModule,
+    PatientDashboardMenuPopoverComponent,
   ],
   declarations: [AddFlashcardPage]
 })

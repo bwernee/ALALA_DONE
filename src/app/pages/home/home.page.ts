@@ -6,6 +6,7 @@ import type { Unsubscribe } from '@firebase/firestore';
 import { ConfirmService } from '../../services/confirm.service';
 import { PatientModeService } from '../../services/patient-mode.service';
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
+import { profileImageDisplayUrl } from '../../utils/profile-image-validation.util';
 
 
 @Component({
@@ -318,8 +319,7 @@ export class HomePage implements OnInit, OnDestroy {
   /** Home shows only the selected patient’s stored photo (never caregiver/trusted-fam account photo). */
   private syncHeaderAvatarFromSources(): void {
     const raw = (this.patientProfilePhoto || '').trim();
-    const base = raw.split('?')[0];
-    this.headerAvatarUrl = base ? `${base}?t=${Date.now()}` : '';
+    this.headerAvatarUrl = profileImageDisplayUrl(raw, Date.now());
     this.cdr.markForCheck();
   }
 
@@ -331,10 +331,7 @@ export class HomePage implements OnInit, OnDestroy {
       return;
     }
     try {
-      const url = (await this.firebaseService.getPatientRecordPhotoUrlForCurrentScope()).trim();
-      this.patientProfilePhoto = url
-        ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
-        : '';
+      this.patientProfilePhoto = (await this.firebaseService.getPatientRecordPhotoUrlForCurrentScope()).trim();
     } catch {
       this.patientProfilePhoto = '';
     }

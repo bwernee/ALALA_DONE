@@ -1,4 +1,5 @@
 @import './theme/empty-state-illustrated.scss';
+@import './theme/alala-design-system.scss';
 @import './theme/android-compact.scss';
 @import './theme/flashcard-square-image.scss';
 @import './theme/flashcard-actions.scss';
@@ -479,11 +480,11 @@ ion-button.btn-grad-purple {
 
 .app-header__subtitle {
   font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
-  font-size: clamp(1.05rem, 3.4vw, 1.2rem);
-  font-weight: 600;
+  font-size: clamp(0.68rem, 2.4vw, 0.78rem);
+  font-weight: 500;
   color: var(--app-muted);
   margin: 0;
-  line-height: 1.35;
+  line-height: 1.25;
 }
 
 .app-header .settings-btn:not(.app-header__settings-corner),
@@ -1417,8 +1418,16 @@ ion-card, .glass-card, .game-card {
 /* App scrim — darken only (no blur) */
 ion-backdrop {
   background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.30)) !important;
+  opacity: 1 !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+ion-modal.show-modal::part(backdrop),
+ion-loading::part(backdrop),
+ion-alert::part(backdrop) {
+  background: var(--app-modal-backdrop-fill, rgba(0, 0, 0, 0.30)) !important;
+  opacity: 1 !important;
 }
 
 /* Some Ionic overlay stacks use a plain div scrim */
@@ -1508,18 +1517,18 @@ ion-alert {
   }
 
   .alert-button-group {
-    display: flex !important;
-    flex-direction: row !important;
-    flex-wrap: wrap !important;
-    align-items: center !important;
-    justify-content: flex-end !important;
-    padding: 6px 12px 8px !important;
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+    padding: 8px 14px 14px !important;
     gap: 10px !important;
 
     .alert-button {
-      flex: 0 0 auto !important;
-      width: auto !important;
-      min-width: 72px !important;
+      flex: 1 1 auto !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: none !important;
       border-radius: var(--app-button-pill-radius, 999px) !important;
       font-weight: var(--app-button-font-weight, 700) !important;
       font-size: var(--app-button-font-size, 15px) !important;
@@ -1534,7 +1543,7 @@ ion-alert {
       overflow: hidden !important;
 
       &.alert-button-role-cancel {
-        order: 1 !important;
+        order: 0 !important;
         color: var(--app-primary) !important;
         background: #ffffff !important;
         border: 1.5px solid rgba(var(--app-primary-rgb), 0.38) !important;
@@ -1543,7 +1552,7 @@ ion-alert {
       }
 
       &:not(.alert-button-role-cancel):not(.alert-button-role-destructive) {
-        order: 2 !important;
+        order: 0 !important;
         color: var(--ion-color-primary-contrast) !important;
         background: var(--app-gradient-button) !important;
         box-shadow: none !important;
@@ -1551,7 +1560,7 @@ ion-alert {
       }
 
       &.alert-button-role-destructive {
-        order: 2 !important;
+        order: 0 !important;
         color: #ffffff !important;
         background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%) !important;
         box-shadow: none !important;
@@ -1565,15 +1574,24 @@ ion-alert {
       text-transform: inherit !important;
       letter-spacing: inherit !important;
       font-weight: inherit !important;
-      font-size: inherit !important;
+      font-size: clamp(12px, 3.2vw, 14px) !important;
       min-height: var(--app-button-min-height, 44px) !important;
-      display: inline-flex !important;
+      display: flex !important;
       align-items: center !important;
       justify-content: center !important;
-      padding: 0 18px !important;
+      padding: 0 10px !important;
       box-sizing: border-box !important;
       background-clip: padding-box !important;
+      white-space: normal !important;
+      line-height: 1.2 !important;
+      text-align: center !important;
     }
+  }
+
+  /* Single-button alerts */
+  .alert-button-group:has(.alert-button:only-child) {
+    grid-template-columns: 1fr !important;
+    justify-items: stretch !important;
   }
 }
 
@@ -1618,6 +1636,8 @@ ion-modal.app-confirm-modal {
   --backdrop-opacity: 0.42;
   /* Above ion-loading / save overlays on Android WebView */
   z-index: 60000 !important;
+  --enter-animation: none;
+  --leave-animation: none;
 }
 
 ion-modal.app-confirm-modal::part(content) {
@@ -1753,21 +1773,32 @@ ion-action-sheet {
   }
 }
 
-/* My Patients: anchored white popover menus (three-dots / avatar) */
+/* My Patients: compact anchored menus (profile / photo pickers) */
 ion-popover.patient-dashboard-menu-popover {
-  --width: min(288px, calc(100vw - 24px));
+  --width: min(170px, calc(100vw - 32px));
   --background: #ffffff;
-  --box-shadow: none;
+  --box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 }
 
 ion-popover.patient-dashboard-menu-popover::part(content) {
-  border-radius: 22px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--app-primary-rgb), 0.15);
   overflow: hidden;
-  box-shadow: none !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18) !important;
 }
 
 ion-popover.patient-dashboard-menu-popover::part(arrow) {
   --arrow-color: #ffffff;
+}
+
+/* Row ⋮ menu — centered on screen */
+ion-popover.patient-dashboard-menu-popover--centered {
+  --width: min(320px, calc(100vw - 40px));
+  --max-height: min(360px, 72vh);
+}
+
+ion-popover.patient-dashboard-menu-popover--centered::part(content) {
+  border-radius: 22px;
 }
 
 /* Small anchored popover for birthday calendar (not full-screen) */

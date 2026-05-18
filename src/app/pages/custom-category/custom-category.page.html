@@ -151,15 +151,17 @@
     </div>
   </div>
 
-  <div class="media-reels-viewer media-reels-viewer--simple" *ngIf="isImageModalOpen">
-    <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
-      <button type="button" class="media-reels-viewer__back-btn" (click)="closeImageModal()" aria-label="Back">
+  <div class="viewer-reels-overlay viewer-reels-overlay--flashcard" *ngIf="isImageModalOpen">
+    <div class="viewer-reels-topbar">
+      <button type="button" class="viewer-reels-back-btn" (click)="closeImageModal()" aria-label="Back">
         <ion-icon name="arrow-back-outline"></ion-icon>
       </button>
-    </header>
-    <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
+      <h2 class="viewer-reels-topbar__title alala-readable-text">{{ currentCard?.label || title }}</h2>
+      <span class="viewer-reels-topbar__tail" aria-hidden="true"></span>
+    </div>
+    <div class="viewer-reels-stage">
       <img
-        class="media-reels-viewer__img"
+        class="viewer-reels-flashcard-img"
         *ngIf="currentCard?.image"
         [src]="currentCard?.image"
         [alt]="currentCard?.label || 'Item'" />

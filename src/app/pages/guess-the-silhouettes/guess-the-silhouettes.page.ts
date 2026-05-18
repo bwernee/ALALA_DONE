@@ -221,20 +221,8 @@ export class GuessTheSilhouettesPage implements ViewWillEnter, ViewWillLeave {
       return;
     }
     if (this.screen === 'game') {
-      const alert = await this.alertCtrl.create({
-        header: 'Leave this game?',
-        message: 'Your progress in this round will be lost. You can play again anytime.',
-        buttons: [
-          { text: 'Continue playing', role: 'cancel' },
-          {
-            text: 'Leave',
-            handler: () => {
-              void this.leaveRoundToBrainGames();
-            },
-          },
-        ],
-      });
-      await alert.present();
+      const leave = await this.confirmService.confirmGameLeave();
+      if (leave) void this.leaveRoundToBrainGames();
       return;
     }
     this.screen = 'menu';

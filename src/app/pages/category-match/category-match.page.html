@@ -90,14 +90,14 @@
   </div>
 </ion-content>
 
-<div class="media-reels-viewer media-reels-viewer--simple" *ngIf="fullscreenImageOpen">
-  <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
-    <button type="button" class="media-reels-viewer__back-btn" (click)="closeFullscreenImage()" aria-label="Back">
+<div class="viewer-reels-overlay viewer-reels-overlay--flashcard" *ngIf="fullscreenImageOpen">
+  <div class="viewer-reels-topbar viewer-reels-topbar--no-title">
+    <button type="button" class="viewer-reels-back-btn" (click)="closeFullscreenImage()" aria-label="Back">
       <ion-icon name="arrow-back-outline"></ion-icon>
     </button>
-  </header>
-  <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
-    <img class="media-reels-viewer__img" [src]="imgSrc(currentCard)" [alt]="currentCard?.label || 'Memory'" />
+  </div>
+  <div class="viewer-reels-stage">
+    <img class="viewer-reels-flashcard-img" [src]="imgSrc(currentCard)" [alt]="currentCard?.label || 'Memory'" />
   </div>
 </div>
 

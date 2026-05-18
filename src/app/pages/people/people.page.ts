@@ -61,6 +61,7 @@ export class PeoplePage implements OnInit, OnDestroy {
 
   
   isImageModalOpen = false;
+  isPageLoading = false;
 
   // Edit modal
   showEditModal = false;
@@ -143,10 +144,18 @@ export class PeoplePage implements OnInit, OnDestroy {
       this.peopleCards = mergeFlashcardLists(this.peopleCards, cached);
     }
 
+    const needsRemoteLoad = this.peopleCards.length === 0;
+    if (needsRemoteLoad) {
+      this.isPageLoading = true;
+    }
+
     if (this.peopleCards.length === 0) {
       this.currentCard = null;
       this.stopAudio();
       await this.loadFlashcardsDirectly();
+      if (this.peopleCards.length > 0 || !this.firebaseService.getCurrentUser()) {
+        this.isPageLoading = false;
+      }
     } else if (!this.currentCard) {
       this.setCard(0);
     } else {
@@ -226,7 +235,6 @@ export class PeoplePage implements OnInit, OnDestroy {
     const idx = this.peopleCards.findIndex(c => c.id === id);
     if (idx >= 0) {
       this.setCard(idx);
-      this.isImageModalOpen = true;
     }
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -244,11 +252,13 @@ export class PeoplePage implements OnInit, OnDestroy {
 
       if (!user) {
         console.warn(' People page: No authenticated user, cannot load flashcards');
+        this.isPageLoading = false;
         return;
       }
 
       this.flashcardsUnsub = this.firebaseService.subscribeToGameFlashcards((all: any[]) => {
         this.ngZone.run(() => {
+          this.isPageLoading = false;
           const people = (all || []).filter((c: any) => (c?.category || '').toLowerCase() === 'people');
 
           const seen = new Set<string>();

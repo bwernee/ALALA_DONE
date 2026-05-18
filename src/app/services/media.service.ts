@@ -776,4 +776,14 @@ export class MediaService {
     const res = await fetch(dataUrl);
     return await res.blob();
   }
+
+  isUserCancelledMediaError(error: unknown): boolean {
+    const msg =
+      typeof error === 'string'
+        ? error.toLowerCase()
+        : typeof (error as Error)?.message === 'string'
+          ? (error as Error).message.toLowerCase()
+          : '';
+    return msg === 'cancelled' || msg.includes('cancel');
+  }
 }

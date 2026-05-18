@@ -21,26 +21,7 @@
     <main class="mrap-main">
       <section class="mrap-card mrap-card--combined">
         <h2 class="mrap-card-title">Add your photo</h2>
-        <p class="mrap-card-lead">Choose a picture first. JPG or PNG, up to 5 MB.</p>
-
-        <div class="mrap-pick-row">
-          <ion-button
-            class="big-btn secondary mrap-pick-btn"
-            expand="block"
-            (click)="openGallery()"
-            [disabled]="isSaving">
-            <ion-icon slot="start" name="images-outline" aria-hidden="true"></ion-icon>
-            Choose a Photo
-          </ion-button>
-          <ion-button
-            class="big-btn secondary mrap-pick-btn"
-            expand="block"
-            (click)="openCamera()"
-            [disabled]="isSaving">
-            <ion-icon slot="start" name="camera-outline" aria-hidden="true"></ion-icon>
-            Take a Photo
-          </ion-button>
-        </div>
+        <p class="mrap-card-lead">Name your memory, then choose or take a photo. JPG or PNG, up to 5 MB.</p>
 
         <div class="mrap-field">
           <label class="mrap-label" for="mr-photo-name">Name <span class="mrap-req">(required to save)</span></label>
@@ -55,31 +36,53 @@
           </ion-item>
         </div>
 
-        <div class="mrap-confirmed-strip" *ngIf="confirmedImageDataUrl">
-          <div class="mrap-confirmed-thumb-wrap">
-            <img [src]="confirmedImageDataUrl" alt="" class="mrap-confirmed-thumb" decoding="async" />
+        <ng-container *ngIf="confirmedImageDataUrl; else photoPickBlock">
+          <div class="flashcard-photo-ready mrap-photo-ready">
+            <div class="flashcard-photo-ready__thumb-wrap">
+              <img [src]="confirmedImageDataUrl" alt="" class="flashcard-photo-ready__thumb" decoding="async" />
+            </div>
+            <div class="flashcard-photo-ready__copy">
+              <p class="flashcard-photo-ready__title">Photo ready</p>
+              <ion-button
+                class="flashcard-photo-ready__change mrap-change-photo"
+                fill="clear"
+                size="small"
+                (click)="openPhotoSourceMenu($event)"
+                [disabled]="isSaving">
+                Choose a different photo
+              </ion-button>
+            </div>
           </div>
-          <div class="mrap-confirmed-copy">
-            <p class="mrap-confirmed-title">Photo ready</p>
-            <p class="mrap-confirmed-hint" *ngIf="selectedFileLabel">{{ selectedFileLabel }}</p>
+        </ng-container>
+
+        <ng-template #photoPickBlock>
+          <div class="mrap-pick-row photo-actions-lavender photo-actions-lavender--only">
             <ion-button
-              class="mrap-change-photo"
-              fill="clear"
-              size="small"
-              (click)="clearChosenPhoto()"
+              class="big-btn secondary mrap-pick-btn action-btn camera-btn"
+              expand="block"
+              (click)="openCamera()"
               [disabled]="isSaving">
-              Choose a different photo
+              <ion-icon slot="start" name="camera" aria-hidden="true"></ion-icon>
+              Take a Photo
+            </ion-button>
+            <ion-button
+              class="big-btn secondary mrap-pick-btn action-btn gallery-btn"
+              expand="block"
+              (click)="openGallery()"
+              [disabled]="isSaving">
+              <ion-icon slot="start" name="image" aria-hidden="true"></ion-icon>
+              Choose a Photo
             </ion-button>
           </div>
-        </div>
+        </ng-template>
       </section>
     </main>
 
-    <footer class="mrap-footer mrap-footer--split">
-      <ion-button class="big-btn secondary" expand="block" (click)="goBack()" [disabled]="isSaving">
+    <footer class="mrap-footer mrap-footer--split alala-footer-actions">
+      <ion-button class="big-btn secondary alala-footer-actions__cancel" expand="block" (click)="goBack()" [disabled]="isSaving">
         Cancel
       </ion-button>
-      <ion-button class="big-btn" expand="block" (click)="savePhoto()" [disabled]="isSaving">
+      <ion-button class="big-btn alala-footer-actions__primary" expand="block" (click)="savePhoto()" [disabled]="isSaving">
         {{ isSaving ? 'Saving…' : 'Save' }}
       </ion-button>
     </footer>
@@ -100,11 +103,11 @@
           <img [src]="modalImageUrl" alt="Selected preview" decoding="async" />
         </div>
 
-        <div class="mrap-preview-actions">
-          <ion-button class="big-btn secondary mrap-preview-btn" expand="block" (click)="modalCancel()">
+        <div class="mrap-preview-actions alala-modal-actions">
+          <ion-button class="big-btn secondary mrap-preview-btn alala-modal-actions__cancel" expand="block" (click)="modalCancel()">
             Cancel
           </ion-button>
-          <ion-button class="big-btn mrap-preview-btn" expand="block" (click)="confirmPreview()">
+          <ion-button class="big-btn mrap-preview-btn alala-modal-actions__primary" expand="block" (click)="confirmPreview()">
             Confirm
           </ion-button>
         </div>

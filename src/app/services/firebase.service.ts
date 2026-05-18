@@ -1217,7 +1217,7 @@ export class FirebaseService {
     try {
       const snapshot = await getDocs(query(
         collection(this.firestore, 'caregiver', cgId, 'patients', pid, 'customCategories'),
-        orderBy('createdAt', 'desc')
+        orderBy('createdAt', 'asc')
       ));
       
       return snapshot.docs.map(d => {
@@ -1510,46 +1510,17 @@ export class FirebaseService {
   }
 
   /**
-   * Upload a profile image for the currently signed-in caregiver/trusted family account
-   * and store the download URL on the caregiver root document (`photo`) for cross-device display.
+   * Save account profile photo (caregiver / trusted family) — same pipeline as Memory Recall pictures:
+   * compress to a Firestore-safe data URL, store on `caregiver/{uid}.photo` (no Storage / Cloudinary).
    */
   async updateAccountProfilePhoto(imageDataUrl: string): Promise<string> {
     const user = this.getCurrentUser();
     if (!user) throw new Error('User not authenticated');
 
-    const dataUrl = (imageDataUrl || '').trim();
-    if (!dataUrl) throw new Error('Invalid image');
-
-    const res = await fetch(dataUrl);
-    const blob = await res.blob();
-    if (!blob?.size) throw new Error('Invalid image');
-
-    const mime = (blob.type || '').toLowerCase();
-    const ext = mime.includes('png') ? 'png' : 'jpg';
-    const path = `profile/avatar_${Date.now()}.${ext}`;
-    const storageRef = ref(this.storage, `caregiver/${user.uid}/${path}`);
-
-    let url: string;
-    try {
-      url = await this.limitPromiseTime(
-        (async () => {
-          const snapshot = await uploadBytes(storageRef, blob);
-          return getDownloadURL(snapshot.ref);
-        })(),
-        45000,
-        'Account photo upload'
-      );
-    } catch (storageErr: unknown) {
-      console.warn(
-        'Firebase Storage account photo upload failed or stalled; using Cloudinary:',
-        storageErr
-      );
-      const cu = await this.limitPromiseTime(
-        this.cloudinaryService.uploadAccountProfileImageFromDataUrl(dataUrl, user.uid),
-        90000,
-        'Cloudinary account photo'
-      );
-      url = cu.secureUrl;
+    const { prepareImageDataUrlForFirebase } = await import('../utils/firebase-image-prep');
+    const prepared = await prepareImageDataUrlForFirebase((imageDataUrl || '').trim());
+    if (!prepared.startsWith('data:image/') || prepared.length < 50) {
+      throw new Error('Could not prepare the image. Please try another JPG or PNG under 5 MB.');
     }
 
     const ts = new Date().toISOString();
@@ -1557,14 +1528,14 @@ export class FirebaseService {
     await this.limitPromiseTime(
       setDoc(
         doc(this.firestore, 'caregiver', user.uid),
-        this.sanitizeForFirestore({ photo: url, updatedAt: ts }),
+        this.sanitizeForFirestore({ photo: prepared, updatedAt: ts }),
         { merge: true }
       ),
       60000,
       'Saving account photo'
     );
 
-    return url;
+    return prepared;
   }
 
   /** Clear account profile photo in Firestore (photo is optional). */
@@ -1955,7 +1926,7 @@ export class FirebaseService {
         title: trimmedTitle || undefined,
         folder: `alala/caregiver/${cgId}/patients/${pid}/videos`,
         userId: `${cgId}_${pid}`,
-        description: `Video uploaded for patient ${pid}`
+        description: `Video uploaded for patient ${pid}`,
       });
       
       console.log(' uploadVideoToCloudinaryFixed - Cloudinary upload successful:', cloudinaryResult);
@@ -5068,12 +5039,10 @@ export class FirebaseService {
   }
 
   /**
-   * Upload a profile image for a patient (from caregiver My Patients) and save the download URL
-   * on patientInfo/details and the patient root doc so the list subscription updates.
+   * Save patient profile photo — same pipeline as Memory Recall / flashcards:
+   * compress to a Firestore-safe data URL on patient details + patient root (no Storage / Cloudinary).
    *
-   * @param ownerCaregiverIdOverride Firestore caregiver UID that owns this patient (required when
-   *   localStorage scope may be stale — e.g. My Patients photo before `selectedPatientId` is set).
-   * @param imageDataUrl Prefer {@link preparePatientProfilePhotoDataUrl} first so heavy work runs before UI loaders.
+   * @param ownerCaregiverIdOverride Firestore caregiver UID that owns this patient when localStorage scope may be stale.
    */
   async updatePatientProfilePhoto(
     patientId: string,
@@ -5086,43 +5055,10 @@ export class FirebaseService {
     const pid = (patientId || '').trim();
     if (!pid) throw new Error('Patient is required');
 
-    const prepared = imageDataUrl.trim();
-    if (!prepared.startsWith('data:image/')) {
-      throw new Error('Invalid image');
-    }
-
-    const res = await fetch(prepared);
-    const blob = await res.blob();
-    if (!blob?.size) throw new Error('Invalid image');
-    const mime = (blob.type || '').toLowerCase();
-    const ext = mime.includes('png') ? 'png' : 'jpg';
-    const path = `profile/avatar_${Date.now()}.${ext}`;
-    const storageRef = ref(this.storage, `caregiver/${cgId}/patients/${pid}/${path}`);
-
-    let url: string;
-    try {
-      url = await this.limitPromiseTime(
-        (async () => {
-          const snapshot = await uploadBytes(storageRef, blob);
-          return getDownloadURL(snapshot.ref);
-        })(),
-        45000,
-        'Patient photo upload'
-      );
-    } catch (storageErr: unknown) {
-      console.warn(
-        'Firebase Storage patient photo failed or stalled (rules/auth/network); using Cloudinary:',
-        storageErr
-      );
-      const cu = await this.limitPromiseTime(
-        this.cloudinaryService.uploadPatientProfileImageFromDataUrl(prepared, {
-          caregiverId: cgId,
-          patientId: pid
-        }),
-        90000,
-        'Cloudinary patient photo'
-      );
-      url = cu.secureUrl;
+    const { prepareImageDataUrlForFirebase } = await import('../utils/firebase-image-prep');
+    const prepared = await prepareImageDataUrlForFirebase(imageDataUrl.trim());
+    if (!prepared.startsWith('data:image/') || prepared.length < 50) {
+      throw new Error('Could not prepare the image. Please try another JPG or PNG under 5 MB.');
     }
 
     const ts = new Date().toISOString();
@@ -5133,16 +5069,16 @@ export class FirebaseService {
       Promise.all([
         setDoc(
           patientDetailsRef,
-          this.sanitizeForFirestore({ photo: url, updatedAt: ts }),
+          this.sanitizeForFirestore({ photo: prepared, updatedAt: ts }),
           { merge: true }
         ),
-        setDoc(patientRootRef, this.sanitizeForFirestore({ photo: url, updatedAt: ts }), { merge: true })
+        setDoc(patientRootRef, this.sanitizeForFirestore({ photo: prepared, updatedAt: ts }), { merge: true })
       ]),
       60000,
       'Saving patient photo'
     );
 
-    return url;
+    return prepared;
   }
 
   /** Remove stored patient profile photo (photo is optional). */

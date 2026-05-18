@@ -3,7 +3,10 @@ import { extractFlashcardAudioFilename } from '../utils/flashcard-audio.util';
 import { cacheFlashcardAudioForCard } from '../utils/flashcard-audio-cache';
 import { withTimeout } from '../utils/async-timeout.util';
 import { Component, ViewChild, ElementRef, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
-import { Platform, ModalController, NavController, AlertController, ToastController, LoadingController, ViewWillEnter } from '@ionic/angular';
+import { Platform, ModalController, NavController, AlertController, LoadingController, PopoverController, ViewWillEnter } from '@ionic/angular';
+import { PatientDashboardMenuPopoverComponent } from '../pages/patients-dashboard/patient-dashboard-menu-popover.component';
+import { runAfterOverlayDismiss } from '../utils/native-media-acquire.util';
+import { ConfirmService } from '../services/confirm.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MediaService } from '../services/media.service';
 import { FirebaseService } from '../services/firebase.service';
@@ -67,7 +70,6 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
 
   pendingImage: string | null = null;
   isImageConfirmOpen = false;
-
   
   category: BuiltinCat = 'people';
 
@@ -81,6 +83,9 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   defaultCategoryName: string | null = null;
 
   fromCategoryMatch = false;
+  /** When opened from a specific category page, lock category selection. */
+  categoryLocked = false;
+  lockedCategoryLabel = '';
   categorySelectOptions: { key: string; label: string }[] = [];
   selectedCategoryKey: string | null = null;
 
@@ -93,17 +98,19 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
 
   isRecording = false;
   recordingTime = '00:00';
-  recordingLimitReached = false;
+  /** Subtle UI hint only (55–60s); never opens a modal by itself. */
+  recordingApproachingLimit = false;
   private recordingInterval: any;
   private recordingStartTime = 0;
   private isStopRecordingPromptOpen = false;
-  private stopRecordingAlert?: HTMLIonAlertElement;
+  private isMaxDurationModalOpen = false;
 
   isPlaying = false;
   currentTime = 0;
   audioDuration: number = 0;
 
   isSaving = false;
+  audioUploading = false;
   private activeLoading?: HTMLIonLoadingElement;
 
   @ViewChild('audioPlayer', { static: false }) audioPlayer!: ElementRef<HTMLAudioElement>;
@@ -118,8 +125,9 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
     private route: ActivatedRoute,
     private firebaseService: FirebaseService,
     private alertCtrl: AlertController,
-    private toastCtrl: ToastController,
-    private loadingCtrl: LoadingController
+    private confirmService: ConfirmService,
+    private loadingCtrl: LoadingController,
+    private popoverCtrl: PopoverController
   ) {}
 
   ngOnInit() {
@@ -214,8 +222,35 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
       this.selectedCustomCategoryId = null;
     }
 
+    this.applyCategoryLockFromContext(stateId, qpId, qpBuiltin, stateName);
+
     this.setupCategorySelectOptions();
     this.cdr.markForCheck();
+  }
+
+  private applyCategoryLockFromContext(
+    stateId?: string,
+    qpId?: string,
+    qpBuiltin?: string,
+    stateName?: string
+  ): void {
+    if (this.fromCategoryMatch || this.isMemoryRecallPictureMode) {
+      this.categoryLocked = false;
+      return;
+    }
+    const hasBuiltin = !!(qpBuiltin && ['people', 'objects', 'places'].includes(qpBuiltin));
+    const hasCustom = !!(stateId || qpId);
+    if (!hasBuiltin && !hasCustom) {
+      this.categoryLocked = false;
+      return;
+    }
+    this.categoryLocked = true;
+    if (this.activeTarget === 'custom' && this.selectedCustomCategoryId) {
+      const cat = this.customCategories.find(c => c.id === this.selectedCustomCategoryId);
+      this.lockedCategoryLabel = cat?.name || stateName || this.defaultCategoryName || 'Custom category';
+    } else {
+      this.lockedCategoryLabel = (this.category || qpBuiltin || 'Category').replace(/^./, (c) => c.toUpperCase());
+    }
   }
 
   private async refreshCategoriesFromSource(): Promise<void> {
@@ -241,9 +276,8 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   ionViewWillLeave() {
     void this.dismissSavingLoading();
     this.stopPreviewAudio();
-    // If the user leaves while recording (or dismisses the prompt), auto-stop and save up to current time.
     if (this.isRecording) {
-      this.autoStopAndSaveRecording().catch(() => {});
+      void this.cancelActiveRecording();
     }
   }
 
@@ -375,30 +409,8 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
       return;
     }
 
-    // Back navigation is an interruption: prompt, and only leave if user stops & saves (or dismisses prompt).
-    const alert = await this.alertCtrl.create({
-      header: 'Stop recording?',
-      message: 'Do you want to stop recording?',
-      backdropDismiss: true,
-      buttons: [
-        {
-          text: 'Continue Recording',
-          role: 'cancel',
-        },
-        {
-          text: 'Stop & Save',
-          role: 'confirm',
-          handler: async () => {
-            await this.autoStopAndSaveRecording();
-            await this.closeModal();
-          }
-        }
-      ]
-    });
-    await alert.present();
-    const res = await alert.onDidDismiss();
-    if (res.role === 'backdrop') {
-      await this.autoStopAndSaveRecording();
+    await this.promptStopAndSaveRecording();
+    if (!this.isRecording) {
       await this.closeModal();
     }
   }
@@ -458,6 +470,7 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
 
   
   selectTarget(t: 'builtin' | 'custom') {
+    if (this.categoryLocked) return;
     this.activeTarget = t;
     if (t === 'builtin') {
       this.selectedCustomCategoryId = null;
@@ -469,6 +482,7 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   }
 
   selectCustomCategory(id: string) {
+    if (this.categoryLocked) return;
     this.activeTarget = 'custom';
     this.selectedCustomCategoryId = id;
   }
@@ -479,10 +493,32 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   }
 
   
+  async openPhotoSourceMenu(ev: Event): Promise<void> {
+    if (await this.maybePromptToStopRecording('change the photo')) return;
+
+    const pop = await this.popoverCtrl.create({
+      component: PatientDashboardMenuPopoverComponent,
+      componentProps: { variant: 'photoPick' },
+      event: ev,
+      showBackdrop: true,
+      translucent: true,
+      dismissOnSelect: true,
+      arrow: true,
+      cssClass: 'patient-dashboard-menu-popover',
+    });
+    await pop.present();
+    const { data } = await pop.onDidDismiss<string>();
+    if (data === 'camera') {
+      runAfterOverlayDismiss(() => void this.takePhoto());
+    } else if (data === 'gallery') {
+      runAfterOverlayDismiss(() => void this.selectImage());
+    }
+  }
+
   async takePhoto() {
     if (await this.maybePromptToStopRecording('take a photo')) return;
-    try { 
-      const dataUrl = await this.mediaService.takePhoto(); 
+    try {
+      const dataUrl = await this.mediaService.takePhoto();
       await this.handleNewImageCandidate(dataUrl);
       console.log(' Photo taken successfully (pending confirm)');
     }
@@ -493,7 +529,7 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   }
   async selectImage() {
     if (await this.maybePromptToStopRecording('select an image')) return;
-    try { 
+    try {
       const dataUrl = await this.mediaService.chooseFromGallery(); 
       await this.handleNewImageCandidate(dataUrl);
       console.log(' Image selected successfully (pending confirm)');
@@ -568,31 +604,52 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   
   async selectAudio() {
     if (await this.maybePromptToStopRecording('upload audio')) return;
+    if (this.audioUploading) return;
     try {
-      console.log('Starting audio file selection...');
       const asset = await this.mediaService.pickAudioFile();
-      console.log('Audio file selected:', asset);
-      
+      if (!asset?.url && !(asset as { base64?: string })?.base64) return;
+
+      this.audioUploading = true;
+      this.cdr.markForCheck();
+
+      let candidateUrl: string;
       if (asset && (asset as any).base64) {
-        this.audio = (asset as any).base64; 
-        console.log('Using base64 data URL');
+        candidateUrl = (asset as any).base64;
       } else if (asset?.url?.startsWith('blob:')) {
-        console.log('Converting blob URL to data URL');
-        this.audio = await this.blobUrlToDataUrl(asset.url);
+        candidateUrl = await this.blobUrlToDataUrl(asset.url);
       } else {
-        this.audio = asset.url;
-        console.log('Using direct URL:', asset.url);
+        candidateUrl = asset.url;
       }
-      
-      console.log('Audio set, updating duration...');
-      await this.updateAccurateDuration(this.audio!);
-      console.log('Audio duration updated:', this.audioDuration);
-      
+
+      const duration = await this.measureAudioDuration(candidateUrl);
+      if (duration == null) {
+        await this.confirmService.notify('Could not read this audio file.', "Couldn't open");
+        return;
+      }
+      if (duration > MAX_RECORDING_TIME) {
+        await this.showAudioUploadDurationError();
+        return;
+      }
+
+      this.audio = candidateUrl;
+      this.audioDuration = duration;
       this.cdr.detectChanges();
     } catch (err) {
       console.error('Audio selection failed:', err);
       alert(`Audio selection failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    } finally {
+      this.audioUploading = false;
+      this.cdr.markForCheck();
     }
+  }
+
+  private async measureAudioDuration(url: string): Promise<number | null> {
+    const decoded = await this.tryDecodeDuration(url);
+    if (decoded && isFinite(decoded) && decoded > 0) {
+      return decoded;
+    }
+    const meta = await this.computeDetachedDuration(url);
+    return meta != null && isFinite(meta) && meta > 0 ? meta : null;
   }
 
   private async blobUrlToDataUrl(blobUrl: string): Promise<string> {
@@ -611,31 +668,7 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
     console.log(' recordAudio called, isRecording:', this.isRecording);
     
     if (this.isRecording) {
-      try {
-        console.log(' Stopping recording...');
-        clearInterval(this.recordingInterval);
-        const stopAt = Date.now();
-        const url = await this.mediaService.stopRecording();
-
-        this.isRecording = false;
-        this.recordingLimitReached = false;
-        this.recordingTime = '00:00';
-        this.audio = await this.normalizeRecordingToWavIfPossible(url);
-
-        const measured = (stopAt - this.recordingStartTime) / 1000;
-        await this.updateAccurateDuration(this.audio, measured);
-        if (!this.isValidNonEmptyRecording(this.audio, this.audioDuration)) {
-          await this.showAlert('Recording Empty', 'No audio was captured. Please try recording again.');
-          this.audio = null;
-          this.audioDuration = 0;
-        }
-        console.log(' Recording stopped successfully, duration:', measured);
-      } catch (e) {
-        console.error(' Error stopping recording:', e);
-        this.isRecording = false;
-        this.recordingLimitReached = false;
-        this.recordingTime = '00:00';
-      }
+      await this.promptStopAndSaveRecording();
       return;
     }
     
@@ -673,43 +706,11 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
         console.log(' Stopped playing audio before recording');
       }
       
-      await this.mediaService.recordAudio();
-      this.isRecording = true;
-      this.recordingLimitReached = false;
-      this.recordingStartTime = Date.now();
-      console.log(' Recording started successfully');
-      
-      this.recordingInterval = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - this.recordingStartTime) / 1000);
-
-        
-        if (elapsed >= 50 && !this.recordingLimitReached) {
-          this.recordingLimitReached = true;
-          console.warn('Recording approaching 60-second limit');
-        }
-
-        
-        if (elapsed >= MAX_RECORDING_TIME) {
-          clearInterval(this.recordingInterval);
-          this.recordAudio(); 
-          
-          const alert = this.alertCtrl.create({
-            header: 'Recording Complete',
-            message: 'Recording stopped automatically at 60 seconds maximum.',
-            buttons: ['OK']
-          });
-          alert.then(alert => alert.present());
-          return;
-        }
-
-        const mm = Math.floor(elapsed / 60).toString().padStart(2, '0');
-        const ss = (elapsed % 60).toString().padStart(2, '0');
-        this.recordingTime = `${mm}:${ss}`;
-      }, 250);
+      await this.startRecordingSession();
     } catch (e) {
       console.error(' Error starting recording:', e);
       this.isRecording = false;
-      this.recordingLimitReached = false;
+      this.recordingApproachingLimit = false;
       this.recordingTime = '00:00';
       
       
@@ -722,9 +723,249 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
     }
   }
 
+  private async startRecordingSession(): Promise<void> {
+      await this.mediaService.recordAudio();
+      this.isRecording = true;
+      this.recordingApproachingLimit = false;
+      this.recordingStartTime = Date.now();
+      console.log(' Recording started successfully');
+      
+      this.recordingInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - this.recordingStartTime) / 1000);
+
+        const approaching = elapsed >= 55 && elapsed < MAX_RECORDING_TIME;
+        if (approaching !== this.recordingApproachingLimit) {
+          this.recordingApproachingLimit = approaching;
+          this.cdr.markForCheck();
+        }
+
+        if (elapsed >= MAX_RECORDING_TIME) {
+          clearInterval(this.recordingInterval);
+          void this.handleRecordingMaxDurationReached();
+          return;
+        }
+
+        const mm = Math.floor(elapsed / 60).toString().padStart(2, '0');
+        const ss = (elapsed % 60).toString().padStart(2, '0');
+        this.recordingTime = `${mm}:${ss}`;
+      }, 250);
+  }
+
+  /** User tapped Stop while recording — save the current take. */
+  private async promptStopAndSaveRecording(): Promise<void> {
+    if (this.isStopRecordingPromptOpen) return;
+    this.isStopRecordingPromptOpen = true;
+    try {
+      const save = await this.confirmService.confirm({
+        title: 'Stop recording?',
+        message: 'Save this recording?',
+        confirmText: 'Stop and Save',
+        cancelText: 'Continue Recording',
+      });
+      if (save) {
+        await this.stopRecordingAndSave();
+      }
+    } finally {
+      this.isStopRecordingPromptOpen = false;
+    }
+  }
+
+  /** Stop mic capture, validate, and attach audio to the flashcard. */
+  private async stopRecordingAndSave(): Promise<void> {
+    if (!this.isRecording) return;
+
+    const loader = await this.loadingCtrl.create({
+      message: 'Saving audio…',
+      backdropDismiss: false,
+    });
+    await loader.present();
+
+    try {
+      try {
+        clearInterval(this.recordingInterval);
+      } catch {
+        /* ignore */
+      }
+
+      const stopAt = Date.now();
+      const url = await this.mediaService.stopRecording();
+      this.isRecording = false;
+      this.recordingApproachingLimit = false;
+      this.recordingTime = '00:00';
+
+      const normalized = await this.normalizeRecordingToWavIfPossible(url);
+      const measured = (stopAt - this.recordingStartTime) / 1000;
+      let duration = measured;
+      const decoded = await this.tryDecodeDuration(normalized);
+      if (decoded && isFinite(decoded) && decoded > 0) {
+        duration = Math.max(decoded, measured);
+      }
+
+      if (!this.isValidNonEmptyRecording(normalized, duration)) {
+        await this.confirmService.notify(
+          'No audio was captured. Please try recording again.',
+          'Recording empty'
+        );
+        return;
+      }
+
+      if (duration > MAX_RECORDING_TIME + 0.05) {
+        await this.confirmService.confirm({
+          title: 'Audio too long',
+          message: 'Audio exceeds the 60-second limit.',
+          confirmText: 'Choose Another Audio',
+          cancelText: 'Cancel',
+          showDismiss: true,
+          afterDismiss: (ok) => {
+            if (ok) {
+              runAfterOverlayDismiss(() => void this.selectAudio());
+            }
+          },
+        });
+        return;
+      }
+
+      this.audio = normalized;
+      this.audioDuration = Math.min(duration, MAX_RECORDING_TIME);
+      this.isPlaying = false;
+      this.currentTime = 0;
+      this.cdr.markForCheck();
+
+      await this.confirmService.notify('Audio saved successfully', 'Saved');
+    } catch (e) {
+      console.error('stopRecordingAndSave', e);
+      this.isRecording = false;
+      this.recordingApproachingLimit = false;
+      this.recordingTime = '00:00';
+      this.cdr.markForCheck();
+      await this.confirmService.notify(
+        'Could not save this recording. Please try again.',
+        "Couldn't save"
+      );
+    } finally {
+      try {
+        await loader.dismiss();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Discard the current take and start a fresh recording. */
+  private async restartRecordingFromScratch(): Promise<void> {
+    try {
+      try {
+        clearInterval(this.recordingInterval);
+      } catch {
+        /* ignore */
+      }
+      if (this.mediaService.isCurrentlyRecording()) {
+        await this.mediaService.stopRecording();
+      }
+    } catch (e) {
+      console.warn('restartRecordingFromScratch', e);
+    }
+    this.isRecording = false;
+    this.recordingApproachingLimit = false;
+    this.recordingTime = '00:00';
+    this.cdr.markForCheck();
+    try {
+      await this.startRecordingSession();
+    } catch (e) {
+      console.error('restartRecordingFromScratch start', e);
+      this.isRecording = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  private async cancelActiveRecording(): Promise<void> {
+    try {
+      try {
+        clearInterval(this.recordingInterval);
+      } catch {
+        /* ignore */
+      }
+      if (this.mediaService.isCurrentlyRecording()) {
+        await this.mediaService.stopRecording();
+      }
+    } catch (e) {
+      console.warn('cancelActiveRecording', e);
+    } finally {
+      this.isRecording = false;
+      this.recordingApproachingLimit = false;
+      this.recordingTime = '00:00';
+      this.audio = null;
+      this.audioDuration = 0;
+      this.isPlaying = false;
+      this.currentTime = 0;
+      this.cdr.markForCheck();
+    }
+  }
+
   startNewRecording() {
     // Use the same confirmation logic as recordAudio()
     this.recordAudio();
+  }
+
+  /** Auto-stop at 60s, then ask to save or re-record. */
+  private async handleRecordingMaxDurationReached(): Promise<void> {
+    if (!this.isRecording || this.isMaxDurationModalOpen) return;
+    this.isMaxDurationModalOpen = true;
+    try {
+      try {
+        clearInterval(this.recordingInterval);
+      } catch {
+        /* ignore */
+      }
+      const stopAt = Date.now();
+      const url = await this.mediaService.stopRecording();
+      this.isRecording = false;
+      this.recordingApproachingLimit = false;
+      this.recordingTime = '00:00';
+
+      const normalized = await this.normalizeRecordingToWavIfPossible(url);
+      const measured = (stopAt - this.recordingStartTime) / 1000;
+      let duration = measured;
+      const decoded = await this.tryDecodeDuration(normalized);
+      if (decoded && isFinite(decoded) && decoded > 0) {
+        duration = Math.max(decoded, measured);
+      }
+
+      if (!this.isValidNonEmptyRecording(normalized, duration) || duration > MAX_RECORDING_TIME + 0.05) {
+        await this.confirmService.notify(
+          'No audio was captured. Please try recording again.',
+          'Recording empty'
+        );
+        return;
+      }
+
+      const save = await this.confirmService.confirm({
+        title: 'Maximum recording duration reached',
+        message: 'Do you want to save this recording?',
+        confirmText: 'Save Recording',
+        cancelText: 'Cancel',
+      });
+
+      if (save) {
+        this.audio = normalized;
+        this.audioDuration = Math.min(duration, MAX_RECORDING_TIME);
+        this.cdr.markForCheck();
+      } else {
+        this.audio = null;
+        this.audioDuration = 0;
+        this.isPlaying = false;
+        this.currentTime = 0;
+        this.cdr.markForCheck();
+      }
+    } catch (e) {
+      console.error('handleRecordingMaxDurationReached', e);
+      this.isRecording = false;
+      this.recordingApproachingLimit = false;
+      this.recordingTime = '00:00';
+    } finally {
+      this.isMaxDurationModalOpen = false;
+      this.cdr.markForCheck();
+    }
   }
 
   private isValidNonEmptyRecording(dataUrl: string | null, durationSeconds: number): boolean {
@@ -820,75 +1061,25 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   private async maybePromptToStopRecording(actionLabel: string): Promise<boolean> {
     if (!this.isRecording) return false;
 
-    // If a prompt is already open, treat it as "user didn't respond" and auto-stop+save.
     if (this.isStopRecordingPromptOpen) {
-      await this.autoStopAndSaveRecording();
       return true;
     }
 
     this.isStopRecordingPromptOpen = true;
-    const alert = await this.alertCtrl.create({
-      header: 'Stop recording?',
-      message: 'Do you want to stop recording?',
-      backdropDismiss: true,
-      buttons: [
-        {
-          text: 'Continue Recording',
-          role: 'cancel',
-          handler: () => {
-            this.isStopRecordingPromptOpen = false;
-          }
-        },
-        {
-          text: 'Stop & Save',
-          role: 'confirm',
-          handler: async () => {
-            this.isStopRecordingPromptOpen = false;
-            await this.autoStopAndSaveRecording();
-          }
-        }
-      ]
-    });
-    this.stopRecordingAlert = alert;
-    await alert.present();
-
-    const result = await alert.onDidDismiss();
-    if (result.role === 'backdrop') {
-      // Leaving without responding: auto-stop and save recorded audio up to now.
-      this.isStopRecordingPromptOpen = false;
-      await this.autoStopAndSaveRecording();
-      return true;
-    }
-
-    // If user chose continue, block action; if stopped & saved, block action too.
-    return true;
-  }
-
-  private async autoStopAndSaveRecording(): Promise<void> {
-    if (!this.isRecording) return;
     try {
-      try { clearInterval(this.recordingInterval); } catch {}
-      const stopAt = Date.now();
-      const url = await this.mediaService.stopRecording();
-      this.isRecording = false;
-      this.recordingLimitReached = false;
-      this.recordingTime = '00:00';
-      this.audio = await this.normalizeRecordingToWavIfPossible(url);
-      const measured = (stopAt - this.recordingStartTime) / 1000;
-      await this.updateAccurateDuration(this.audio, measured);
-      if (!this.isValidNonEmptyRecording(this.audio, this.audioDuration)) {
-        this.audio = null;
-        this.audioDuration = 0;
+      const stop = await this.confirmService.confirm({
+        title: 'Stop recording?',
+        message: `Stop recording to ${actionLabel}?`,
+        confirmText: 'Stop and Save',
+        cancelText: 'Continue Recording',
+      });
+      if (stop) {
+        await this.stopRecordingAndSave();
       }
-    } catch (e) {
-      this.isRecording = false;
-      this.recordingLimitReached = false;
-      this.recordingTime = '00:00';
     } finally {
       this.isStopRecordingPromptOpen = false;
-      try { await this.stopRecordingAlert?.dismiss(); } catch {}
-      this.stopRecordingAlert = undefined;
     }
+    return true;
   }
 
   
@@ -959,14 +1150,33 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   }
 
   
-  private async showAudioDurationError() {
-    const alert = await this.alertCtrl.create({
-      header: 'Audio Too Long',
-      message: 'Audio files must be 60 seconds or less. Please select a shorter audio file.',
-      buttons: ['OK'],
-      cssClass: 'audio-duration-alert'
+  private async showAudioUploadDurationError(): Promise<void> {
+    const pickAnother = await this.confirmService.confirm({
+      title: 'Audio too long',
+      message: 'Audio exceeds the 60-second limit.',
+      confirmText: 'Choose Another Audio',
+      cancelText: 'Cancel',
     });
-    await alert.present();
+    if (pickAnother) {
+      runAfterOverlayDismiss(() => void this.selectAudio());
+    }
+  }
+
+  private async showAudioDurationError(): Promise<void> {
+    const pickAnother = await this.confirmService.confirm({
+      title: 'Audio too long',
+      message: 'Audio exceeds the 60-second limit.',
+      confirmText: 'Choose Another Audio',
+      cancelText: 'Cancel',
+    });
+    if (pickAnother) {
+      this.audio = null;
+      this.isPlaying = false;
+      this.currentTime = 0;
+      this.audioDuration = 0;
+      this.cdr.markForCheck();
+      runAfterOverlayDismiss(() => void this.selectAudio());
+    }
   }
 
   
@@ -985,11 +1195,10 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
     }
 
     
-    if (this.audioDuration > 60) {
-      this.showAudioDurationError();
-      
+    if (this.audioDuration > MAX_RECORDING_TIME) {
       this.audio = null;
       this.audioDuration = 0;
+      await this.showAudioDurationError();
       return;
     }
   }
@@ -1594,13 +1803,13 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
   }
 
   private async presentToast(message: string, color: 'success' | 'danger' | 'warning' | 'medium' = 'success'): Promise<void> {
-    const toast = await this.toastCtrl.create({
-      message,
-      duration: 1500,
-      position: 'bottom',
-      color
-    });
-    await toast.present();
+    const title =
+      color === 'danger'
+        ? "Couldn't save"
+        : color === 'warning'
+          ? 'Please check'
+          : 'Saved';
+    await this.confirmService.notify(message, title);
   }
 
   private async presentErrorToast(message: string): Promise<void> {
@@ -1631,7 +1840,7 @@ export class AddFlashcardPage implements OnInit, ViewWillEnter {
     try {
       const modal = await this.modalCtrl.create({
         component: ConfirmModalComponent,
-        cssClass: 'confirm-modal--success',
+        cssClass: 'app-confirm-modal confirm-modal--success',
         backdropDismiss: false,
         componentProps: {
           title: 'Saved!',

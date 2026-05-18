@@ -15,8 +15,13 @@
         </div>
       </div>
     </app-global-header>
+
+    <div *ngIf="isLoading" class="loading-container alala-page-loading">
+      <ion-spinner name="crescent"></ion-spinner>
+      <p>Loading progress…</p>
+    </div>
   
-  <div class="cards-container">
+  <div class="cards-container" *ngIf="!isLoading">
       <div class="statistics-section">
         <div class="section-header-text">
           <h2>

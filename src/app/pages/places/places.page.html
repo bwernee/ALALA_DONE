@@ -23,8 +23,13 @@
     </app-global-header>
 
     <div class="page-body">
+
+    <div *ngIf="isPageLoading" class="loading-container alala-page-loading">
+      <ion-spinner name="crescent"></ion-spinner>
+      <p>Loading flashcards…</p>
+    </div>
     
-    <div *ngIf="placeCards.length === 0" class="empty-state empty-state--illustrated">
+    <div *ngIf="!isPageLoading && placeCards.length === 0" class="empty-state empty-state--illustrated">
       <div class="empty-state__blob" aria-hidden="true"></div>
       <div class="empty-state__card">
         <span class="empty-state__pin empty-state__pin--tr" aria-hidden="true">
@@ -54,7 +59,7 @@
     </div>
 
     
-    <div *ngIf="currentCard" class="places-grid" aria-live="polite">
+    <div *ngIf="!isPageLoading && currentCard" class="places-grid" aria-live="polite">
 
       <div class="area area-name">
         <div class="name-row">
@@ -150,15 +155,17 @@
     </div>
   </div>
 
-  <div class="media-reels-viewer media-reels-viewer--simple" *ngIf="isImageModalOpen">
-    <header class="media-reels-viewer__topbar media-reels-viewer__topbar--simple">
-      <button type="button" class="media-reels-viewer__back-btn" (click)="closeImageModal()" aria-label="Back">
+  <div class="viewer-reels-overlay viewer-reels-overlay--flashcard" *ngIf="isImageModalOpen">
+    <div class="viewer-reels-topbar">
+      <button type="button" class="viewer-reels-back-btn" (click)="closeImageModal()" aria-label="Back">
         <ion-icon name="arrow-back-outline"></ion-icon>
       </button>
-    </header>
-    <div class="media-reels-viewer__stage media-reels-viewer__stage--simple">
+      <h2 class="viewer-reels-topbar__title alala-readable-text">{{ currentCard?.label || 'Memory' }}</h2>
+      <span class="viewer-reels-topbar__tail" aria-hidden="true"></span>
+    </div>
+    <div class="viewer-reels-stage">
       <img
-        class="media-reels-viewer__img"
+        class="viewer-reels-flashcard-img"
         *ngIf="cardImgSrc(currentCard)"
         [src]="cardImgSrc(currentCard)"
         [alt]="currentCard?.label || 'Place'" />

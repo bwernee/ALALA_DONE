@@ -30,6 +30,7 @@ interface UserCategory {
   standalone: false
 })
 export class MemoryCategoriesPage implements OnInit, OnDestroy {
+  isLoadingCategories = true;
   isPatientMode = false;
   private patientModeChangedListener?: (e: Event) => void;
   private patientScopeListener?: (e: Event) => void;
@@ -132,7 +133,7 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
     try {
       await withSavingSpinner(this.loadingCtrl, async () => {
         await this.firebaseService.saveCustomCategory(category);
-        this.userCategories = [category, ...this.userCategories.filter((c) => c.id !== category.id)];
+        this.userCategories = [...this.userCategories.filter((c) => c.id !== category.id), category];
         this.persistCategories();
         window.dispatchEvent(new CustomEvent('categories-updated', { detail: this.userCategories }));
         this.closeAddCategoryModal();
@@ -272,6 +273,7 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
   }
 
   private async loadCategories(): Promise<void> {
+    this.isLoadingCategories = true;
     try {
       const fromFirebase = await this.firebaseService.refreshCustomCategoriesCache();
       if (fromFirebase.length > 0) {
@@ -282,9 +284,11 @@ export class MemoryCategoriesPage implements OnInit, OnDestroy {
       const key = getPatientCategoriesStorageKey(pid);
       const raw = localStorage.getItem(key);
       this.userCategories = raw ? (JSON.parse(raw) as UserCategory[]) : [];
-      this.userCategories.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      this.userCategories.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     } catch {
       this.userCategories = [];
+    } finally {
+      this.isLoadingCategories = false;
     }
   }
 

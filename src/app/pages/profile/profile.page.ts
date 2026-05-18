@@ -12,8 +12,16 @@ import { PatientDashboardMenuPopoverComponent } from '../patients-dashboard/pati
 import { PatientFooterNavService } from '../../services/patient-footer-nav.service';
 import {
   PROFILE_IMAGE_MAX_BYTES,
+  profileImageDisplayUrl,
   validateProfileImageDataUrl,
 } from '../../utils/profile-image-validation.util';
+import { runAfterOverlayDismiss } from '../../utils/native-media-acquire.util';
+import { birthdayPopoverViewportEvent } from '../../utils/compact-birthday-popover.utils';
+import {
+  PATIENT_MIN_BIRTH_YMD,
+  isoNoonFromYmd,
+  normalizeDateOnlyFromIso
+} from '../../utils/patient-birthday.utils';
 
 interface CaregiverInfo {
   name: string;
@@ -50,11 +58,21 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
   patientId = '';
   patientDocId = '';
   patientPhotoUploadBusy = false;
+  /** Bumps avatar img[src] after Firebase upload so the new photo shows immediately. */
+  private patientPhotoCacheBust = 0;
   /** Compressed data URL pending user confirmation (same pattern as add-flashcard image confirm). */
   pendingPatientPhotoPrepared: string | null = null;
   isPatientPhotoPreviewOpen = false;
   showPatientEditPhotoMenu = false;
   editBirthdayPickerOpen = false;
+  editBirthdayPopoverEvent: Event | undefined;
+  /** Shown in the Birthday field while editing (updates immediately after picker Done). */
+  editBirthdayDisplay = '';
+  /** Bound to ion-datetime inside the popover; applied to editBirthday only on Done. */
+  editBirthdayPickerValue = '';
+  private editBirthdayPickerConfirmed = false;
+  readonly editMaxBirthDate = new Date().toISOString();
+  readonly editMinBirthDate = PATIENT_MIN_BIRTH_YMD;
 
   isEditingPatient = false;
   editNickname = '';
@@ -482,8 +500,45 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     return isNaN(d.getTime()) ? null : d;
   }
 
+  /** Birthday draft while editing (drives live display before Save). */
+  getEditBirthdayDate(): Date | null {
+    const s = (this.editBirthday || '').trim();
+    if (!s) return null;
+    const ymd = normalizeDateOnlyFromIso(s);
+    const d = ymd ? new Date(isoNoonFromYmd(ymd)) : new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  private syncEditBirthdayDisplay(): void {
+    const ymd = normalizeDateOnlyFromIso((this.editBirthday || '').trim());
+    if (ymd.length >= 10) {
+      const d = new Date(isoNoonFromYmd(ymd));
+      this.editBirthdayDisplay = d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC'
+      });
+    } else {
+      this.editBirthdayDisplay = '';
+    }
+  }
+
+  private restoreEditPatientDraftFromSaved(): void {
+    const p = this.patientInfo;
+    this.editNickname = (p?.nickname || '').toString();
+    this.editFirstName = (p?.firstName || '').toString();
+    this.editLastName = (p?.lastName || '').toString();
+    this.editBirthday = (p?.dateOfBirth || '').toString();
+    let sex = (p?.gender || '').toString();
+    if (sex === 'Other') sex = '';
+    this.editSex = sex;
+    this.syncEditBirthdayDisplay();
+  }
+
   getPatientPhotoUrl(): string {
-    return (this.patientInfo?.photo || '').trim();
+    const raw = (this.patientInfo?.photo || '').trim();
+    return profileImageDisplayUrl(raw, this.patientPhotoCacheBust);
   }
 
   onPatientAvatarClick(ev: Event): void {
@@ -533,9 +588,13 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     });
     await pop.present();
     const { data } = await pop.onDidDismiss<string>();
-    if (data === 'camera') void this.preparePatientPhotoFromSource('camera');
-    else if (data === 'gallery') void this.preparePatientPhotoFromSource('gallery');
-    else if (data === 'removePhoto') void this.removePatientProfilePhoto();
+    if (data === 'camera') {
+      runAfterOverlayDismiss(() => void this.preparePatientPhotoFromSource('camera'));
+    } else if (data === 'gallery') {
+      runAfterOverlayDismiss(() => void this.preparePatientPhotoFromSource('gallery'));
+    } else if (data === 'removePhoto') {
+      void this.removePatientProfilePhoto();
+    }
   }
 
   private async dismissPatientPhotoLoading(
@@ -565,7 +624,7 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     await this.commitPatientPhotoUpload(prepared);
   }
 
-  private async preparePatientPhotoFromSource(source: 'camera' | 'gallery' | 'file'): Promise<void> {
+  private async preparePatientPhotoFromSource(source: 'camera' | 'gallery'): Promise<void> {
     if (!this.patientDocId || this.patientPhotoUploadBusy || this.isPatientMode || this.isPatientPhotoPreviewOpen)
       return;
 
@@ -573,10 +632,8 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     try {
       if (source === 'camera') {
         dataUrl = await this.mediaService.takePhoto();
-      } else if (source === 'gallery') {
-        dataUrl = await this.mediaService.chooseFromGallery();
       } else {
-        dataUrl = await this.mediaService.pickAnyImageFile();
+        dataUrl = await this.mediaService.chooseFromGallery();
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -594,24 +651,8 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
       return;
     }
 
-    this.patientPhotoUploadBusy = true;
-    try {
-      let prepared: string;
-      try {
-        prepared = await this.compressPhotoForProfile(dataUrl);
-      } catch (prepErr: unknown) {
-        await this.confirmService.notify(
-          prepErr instanceof Error ? prepErr.message : 'Could not process this image.',
-          'Couldn’t use photo'
-        );
-        return;
-      }
-
-      this.pendingPatientPhotoPrepared = prepared;
-      this.isPatientPhotoPreviewOpen = true;
-    } finally {
-      this.patientPhotoUploadBusy = false;
-    }
+    this.pendingPatientPhotoPrepared = dataUrl;
+    this.isPatientPhotoPreviewOpen = true;
   }
 
   private async commitPatientPhotoUpload(prepared: string): Promise<void> {
@@ -619,19 +660,28 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
 
     this.patientPhotoUploadBusy = true;
     let loading: Awaited<ReturnType<LoadingController['create']>> | undefined;
+    const previousPhoto = (this.patientInfo?.photo || '').trim();
+    const localPreview = prepared;
+    this.patientInfo = { ...(this.patientInfo || {}), photo: localPreview };
+    this.patientPhotoCacheBust = Date.now();
+    this.cdr.detectChanges();
+
     try {
-      loading = await this.loadingCtrl.create({ message: 'Saving photo…' });
+      loading = await this.loadingCtrl.create({ message: 'Saving photo…', backdropDismiss: false });
       await loading.present();
-      await new Promise<void>((r) => setTimeout(() => r(), 50));
+
+      await this.firebaseService.waitForAuthInit(12000);
 
       const ownerCgId = this.firebaseService.getPatientDataCaregiverId();
       const url = await this.firebaseService.updatePatientProfilePhoto(
         this.patientDocId,
-        prepared,
+        localPreview,
         ownerCgId
       );
 
       this.patientInfo = { ...(this.patientInfo || {}), photo: url };
+      this.patientPhotoCacheBust = Date.now();
+      this.cdr.detectChanges();
       const selectedPatientId = localStorage.getItem('selectedPatientId');
       if (!selectedPatientId) {
         try {
@@ -648,8 +698,17 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
       } catch {
         /* ignore */
       }
+      await this.confirmService.notify('Profile photo updated.', 'Saved');
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Failed to upload profile photo.';
+      this.patientInfo = {
+        ...(this.patientInfo || {}),
+        photo: previousPhoto || undefined,
+      };
+      this.patientPhotoCacheBust = Date.now();
+      this.cdr.detectChanges();
+      const msg = this.userFacingProfilePhotoError(
+        error instanceof Error ? error.message : 'Failed to save profile photo.'
+      );
       await this.confirmService.notify(msg, 'Couldn’t save photo');
     } finally {
       await this.dismissPatientPhotoLoading(loading);
@@ -666,6 +725,7 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     this.editFirstName = (p?.firstName || '').toString();
     this.editLastName = (p?.lastName || '').toString();
     this.editBirthday = (p?.dateOfBirth || '').toString();
+    this.syncEditBirthdayDisplay();
     let sex = (p?.gender || '').toString();
     if (sex === 'Other') sex = '';
     this.editSex = sex;
@@ -693,12 +753,12 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
 
   onPatientEditTakePhoto(): void {
     this.closePatientEditPhotoMenu();
-    void this.preparePatientPhotoFromSource('camera');
+    runAfterOverlayDismiss(() => void this.preparePatientPhotoFromSource('camera'));
   }
 
   onPatientEditChoosePhoto(): void {
     this.closePatientEditPhotoMenu();
-    void this.preparePatientPhotoFromSource('gallery');
+    runAfterOverlayDismiss(() => void this.preparePatientPhotoFromSource('gallery'));
   }
 
   /** Profile photo is optional — clear stored photo from Firestore and UI. */
@@ -748,13 +808,41 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     }
   }
 
-  openEditBirthdayPicker(): void {
+  openEditBirthdayPicker(ev: Event): void {
     if (!this.isEditingPatient || this.isPatientMode) return;
+    this.editBirthdayPickerConfirmed = false;
+    const current = (this.editBirthday || '').trim();
+    if (current) {
+      const ymd = normalizeDateOnlyFromIso(current);
+      this.editBirthdayPickerValue = ymd ? isoNoonFromYmd(ymd) : current;
+    } else {
+      const existing = this.getEditBirthdayDate();
+      this.editBirthdayPickerValue = existing ? existing.toISOString() : new Date().toISOString();
+    }
+    this.editBirthdayPopoverEvent = birthdayPopoverViewportEvent(ev);
     this.editBirthdayPickerOpen = true;
   }
 
   closeEditBirthdayPicker(): void {
+    this.editBirthdayPickerConfirmed = true;
     this.editBirthdayPickerOpen = false;
+  }
+
+  confirmEditBirthdayPicker(): void {
+    const ymd = normalizeDateOnlyFromIso((this.editBirthdayPickerValue || '').trim());
+    if (ymd.length >= 10) {
+      this.editBirthday = isoNoonFromYmd(ymd);
+    }
+    this.syncEditBirthdayDisplay();
+    this.editBirthdayPickerConfirmed = true;
+    this.editBirthdayPickerOpen = false;
+    this.cdr.detectChanges();
+  }
+
+  onEditBirthdayPopoverDismiss(): void {
+    this.editBirthdayPickerOpen = false;
+    this.editBirthdayPopoverEvent = undefined;
+    this.editBirthdayPickerConfirmed = false;
   }
 
   private hasEditDraft(): boolean {
@@ -774,8 +862,10 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   private async maybeDiscardEditPatient() {
+    this.editBirthdayPickerOpen = false;
     if (!this.hasEditDraft()) {
       this.isEditingPatient = false;
+      this.cdr.markForCheck();
       return;
     }
     const discard = await this.confirmService.confirm({
@@ -785,7 +875,9 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
       cancelText: 'No'
     });
     if (!discard) return;
+    this.restoreEditPatientDraftFromSaved();
     this.isEditingPatient = false;
+    this.cdr.detectChanges();
   }
 
   async saveEditedPatient() {
@@ -883,6 +975,23 @@ export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
     } catch {
       await this.confirmService.notify('Could not copy automatically. Select and copy the code.', 'Copy');
     }
+  }
+
+  private userFacingProfilePhotoError(raw: string): string {
+    const lower = raw.toLowerCase();
+    if (lower.includes('not authenticated')) {
+      return 'You need to be signed in to save. Please sign in and try again.';
+    }
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      return 'Could not save (permission denied). Check your connection or try again in a moment.';
+    }
+    if (lower.includes('too large') || lower.includes('invalid') || lower.includes('prepare')) {
+      return 'This image is too large. Try a smaller JPG or PNG under 5 MB.';
+    }
+    if (lower.includes('network') || lower.includes('offline') || lower.includes('timed out')) {
+      return 'Network error while saving. Check your connection and try again.';
+    }
+    return raw.length > 220 ? `${raw.slice(0, 217)}…` : raw;
   }
 
   /** Mirrors {@link AccountProfilePage.compressPhotoForProfile} — caregiver account photo pipeline. */

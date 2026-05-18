@@ -62,6 +62,7 @@ export class PlacesPage implements OnInit, OnDestroy {
 
   
   isImageModalOpen = false;
+  isPageLoading = false;
 
   // Edit modal
   showEditModal = false;
@@ -138,6 +139,9 @@ export class PlacesPage implements OnInit, OnDestroy {
       this.placeCards = cached;
     } else if (cached.length) {
       this.placeCards = mergeFlashcardLists(this.placeCards, cached);
+    }
+    if (this.placeCards.length === 0) {
+      this.isPageLoading = true;
     }
     if (this.placeCards.length === 0) {
       this.currentCard = null;
@@ -575,7 +579,6 @@ export class PlacesPage implements OnInit, OnDestroy {
     const idx = this.placeCards.findIndex(c => c.id === id);
     if (idx >= 0) {
       this.setCard(idx);
-      this.isImageModalOpen = true;
     }
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -611,11 +614,13 @@ export class PlacesPage implements OnInit, OnDestroy {
 
       if (!user) {
         console.warn(' Places page: No authenticated user, cannot load flashcards');
+        this.isPageLoading = false;
         return;
       }
 
       this.flashcardsUnsub = this.firebaseService.subscribeToGameFlashcards((all: any[]) => {
         this.ngZone.run(() => {
+          this.isPageLoading = false;
           const places = (all || []).filter((c: any) => (c?.category || '').toLowerCase() === 'places');
 
           const seen = new Set<string>();

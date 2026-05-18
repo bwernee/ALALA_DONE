@@ -61,7 +61,7 @@
 
     <!-- RECALL -->
     <div *ngIf="phase === 'recall'" class="panel panel--play fade-in">
-      <div class="panel__play-inner">
+      <div class="panel__play-inner panel__play-inner--recall">
         <h2 class="panel-title">Which cards did you see earlier?</h2>
         <p class="instruction">
           Select {{ studyCards.length }} cards. You can tap a card again to change your mind, then tap Submit when you are ready 😊
@@ -69,19 +69,21 @@
 
         <div class="feedback" [class.visible]="!!feedbackMessage">{{ feedbackMessage || ' ' }}</div>
 
-        <div class="grid grid-recall">
-          <button
-            type="button"
-            class="recall-card"
-            *ngFor="let c of recallCards"
-            (click)="toggleRecallCard(c.id)"
-            [class.selected]="c.isSelected"
-            [class.blocked]="isBusy">
-            <img class="mrc-face__img" [src]="c.emoji" alt="" decoding="async" />
-          </button>
+        <div class="grid-recall-wrap">
+          <div class="grid grid-recall">
+            <button
+              type="button"
+              class="recall-card"
+              *ngFor="let c of recallCards"
+              (click)="toggleRecallCard(c.id)"
+              [class.selected]="c.isSelected"
+              [class.blocked]="isBusy">
+              <img class="mrc-face__img" [src]="c.emoji" alt="" decoding="async" />
+            </button>
+          </div>
         </div>
 
-        <div class="btn-col">
+        <div class="btn-col btn-col--recall-submit">
           <ion-button
             class="big-btn"
             expand="block"
